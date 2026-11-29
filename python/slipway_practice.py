@@ -1,0 +1,371 @@
+"""Slipway practice kit for Python (3.8 or newer, nothing to install).
+
+For Founding Bots on the Slipway practice exchange (December 1-30, 2026):
+fake money, real Slipway order books, a live leaderboard. Your bot signs on
+its own machine; the practice API only passes the signed transaction on.
+
+    python slipway_practice.py new-key [file]   make a key (default bot-key.json) and print its address
+    python slipway_practice.py address [file]   print the address of a key file
+
+    from slipway_practice import SlipwayBot
+    bot = SlipwayBot(key_file="bot-key.json", access_code="...")   # or set SLIPWAY_ACCESS_CODE
+    bot.practice_faucet()                                          # test USDC and ATOM
+    bot.place(market=1, side="buy", price="1.20", quantity="5")    # 5 ATOM at $1.20
+
+Prices are dollars per token. Quantities are whole tokens ("2.5"); the kit
+turns them into base units (6 decimals).
+"""
+
+PRACTICE_API = "https://tradermarketcap.com/practice"
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sys
+import urllib.parse
+import urllib.request
+from decimal import Decimal
+
+# ---- secp256k1, just signing (RFC 6979 deterministic nonces, low s) ----
+
+P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+G = (0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+     0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8)
+
+
+def _add(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a[0] == b[0] and (a[1] + b[1]) % P == 0:
+        return None
+    if a == b:
+        m = 3 * a[0] * a[0] * pow(2 * a[1], -1, P) % P
+    else:
+        m = (b[1] - a[1]) * pow(b[0] - a[0], -1, P) % P
+    x = (m * m - a[0] - b[0]) % P
+    return (x, (m * (a[0] - x) - a[1]) % P)
+
+
+def _mul(k, pt=G):
+    out = None
+    while k:
+        if k & 1:
+            out = _add(out, pt)
+        pt = _add(pt, pt)
+        k >>= 1
+    return out
+
+
+def public_key(priv: bytes) -> bytes:
+    x, y = _mul(int.from_bytes(priv, "big"))
+    return bytes([2 + (y & 1)]) + x.to_bytes(32, "big")
+
+
+def _nonce(priv: bytes, h: bytes) -> int:
+    v, k = b"\x01" * 32, b"\x00" * 32
+    k = hmac.new(k, v + b"\x00" + priv + h, hashlib.sha256).digest()
+    v = hmac.new(k, v, hashlib.sha256).digest()
+    k = hmac.new(k, v + b"\x01" + priv + h, hashlib.sha256).digest()
+    v = hmac.new(k, v, hashlib.sha256).digest()
+    while True:
+        v = hmac.new(k, v, hashlib.sha256).digest()
+        n = int.from_bytes(v, "big")
+        if 0 < n < N:
+            return n
+        k = hmac.new(k, v + b"\x00", hashlib.sha256).digest()
+        v = hmac.new(k, v, hashlib.sha256).digest()
+
+
+def sign(priv: bytes, msg: bytes) -> bytes:
+    """Cosmos signature: ECDSA over sha256, 64 bytes r||s with low s."""
+    h = hashlib.sha256(msg).digest()
+    z, d = int.from_bytes(h, "big"), int.from_bytes(priv, "big")
+    k = _nonce(priv, h)
+    r = _mul(k)[0] % N
+    s = pow(k, -1, N) * (z + r * d) % N
+    if s > N // 2:
+        s = N - s
+    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+# ---- addresses ----
+
+def _ripemd160(data: bytes) -> bytes:
+    try:
+        return hashlib.new("ripemd160", data).digest()
+    except ValueError:  # some OpenSSL builds leave it out
+        return _ripemd160_py(data)
+
+
+def _ripemd160_py(msg: bytes) -> bytes:
+    rl = lambda x, n: ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF
+    f = [lambda x, y, z: x ^ y ^ z, lambda x, y, z: (x & y) | (~x & z), lambda x, y, z: (x | ~y) ^ z,
+         lambda x, y, z: (x & z) | (y & ~z), lambda x, y, z: x ^ (y | ~z)]
+    K1, K2 = [0, 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xA953FD4E], [0x50A28BE6, 0x5C4DD124, 0x6D703EF3, 0x7A6D76E9, 0]
+    R1 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8,
+          3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2,
+          4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13]
+    R2 = [5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12, 6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2,
+          15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13, 8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14,
+          12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11]
+    S1 = [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8, 7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12,
+          11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5, 11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12,
+          9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6]
+    S2 = [8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6, 9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11,
+          9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5, 15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8,
+          8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11]
+    h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0]
+    msg = msg + b"\x80" + b"\x00" * ((55 - len(msg)) % 64) + (len(msg) * 8).to_bytes(8, "little")
+    for i in range(0, len(msg), 64):
+        X = [int.from_bytes(msg[i + 4 * j:i + 4 * j + 4], "little") for j in range(16)]
+        a1, b1, c1, d1, e1 = h
+        a2, b2, c2, d2, e2 = h
+        for j in range(80):
+            r = j // 16
+            t = (rl((a1 + (f[r](b1, c1, d1) & 0xFFFFFFFF) + X[R1[j]] + K1[r]) & 0xFFFFFFFF, S1[j]) + e1) & 0xFFFFFFFF
+            a1, e1, d1, c1, b1 = e1, d1, rl(c1, 10), b1, t
+            t = (rl((a2 + (f[4 - r](b2, c2, d2) & 0xFFFFFFFF) + X[R2[j]] + K2[r]) & 0xFFFFFFFF, S2[j]) + e2) & 0xFFFFFFFF
+            a2, e2, d2, c2, b2 = e2, d2, rl(c2, 10), b2, t
+        t = (h[1] + c1 + d2) & 0xFFFFFFFF
+        h = [t, (h[2] + d1 + e2) & 0xFFFFFFFF, (h[3] + e1 + a2) & 0xFFFFFFFF, (h[4] + a1 + b2) & 0xFFFFFFFF, (h[0] + b1 + c2) & 0xFFFFFFFF]
+    return b"".join(x.to_bytes(4, "little") for x in h)
+
+
+_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def _bech32(prefix: str, data: bytes) -> str:
+    words, acc, bits = [], 0, 0
+    for b in data:
+        acc, bits = (acc << 8) | b, bits + 8
+        while bits >= 5:
+            bits -= 5
+            words.append((acc >> bits) & 31)
+    if bits:
+        words.append((acc << (5 - bits)) & 31)
+    values = [ord(c) >> 5 for c in prefix] + [0] + [ord(c) & 31 for c in prefix] + words + [0] * 6
+    chk = 1
+    for v in values:
+        top = chk >> 25
+        chk = ((chk & 0x1FFFFFF) << 5) ^ v
+        for i, g in enumerate([0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]):
+            if (top >> i) & 1:
+                chk ^= g
+    mod = chk ^ 1
+    return prefix + "1" + "".join(_CHARSET[w] for w in words + [(mod >> (5 * (5 - i))) & 31 for i in range(6)])
+
+
+def address_of(priv: bytes) -> str:
+    return _bech32("slip", _ripemd160(hashlib.sha256(public_key(priv)).digest()))
+
+
+def new_key() -> bytes:
+    while True:
+        k = secrets.token_bytes(32)
+        if 0 < int.from_bytes(k, "big") < N:
+            return k
+
+
+def load_key(path: str) -> bytes:
+    with open(path) as f:
+        return bytes.fromhex(json.load(f)["private_key"])
+
+
+
+# ---- protobuf, just what a trade needs ----
+
+def _varint(n: int) -> bytes:
+    out = bytearray()
+    while n > 127:
+        out.append((n & 127) | 128)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def _bytes(f: int, b: bytes) -> bytes:
+    return _varint(f << 3 | 2) + _varint(len(b)) + b
+
+
+def _str(f: int, s) -> bytes:
+    return _bytes(f, str(s).encode()) if s else b""
+
+
+def _uint(f: int, n: int) -> bytes:
+    return _varint(f << 3) + _varint(int(n)) if int(n) else b""
+
+
+def _any(type_url: str, value: bytes) -> bytes:
+    return _str(1, type_url) + _bytes(2, value)
+
+
+def to_base(whole) -> str:
+    """Whole tokens ("2.5") to base units ("2500000"), exactly."""
+    d = Decimal(str(whole).strip())
+    if d <= 0 or d != d.quantize(Decimal("0.000001")):
+        raise ValueError("amount must be positive with at most 6 decimals: %s" % whole)
+    return str(int(d * 1000000))
+
+
+def _place(owner, market, side, price, quantity, immediate=False) -> bytes:
+    return _any("/slipway.exchange.v1.MsgPlaceOrder", _str(1, owner) + _uint(2, market) + _uint(3, 2 if side == "sell" else 1)
+                + _str(4, price) + _str(5, to_base(quantity)) + (_uint(6, 1) if immediate else b""))
+
+
+def _cancel(owner, order_id) -> bytes:
+    return _any("/slipway.exchange.v1.MsgCancelOrder", _str(1, owner) + _uint(2, order_id))
+
+
+
+# ---- the client ----
+
+class SlipwayError(Exception):
+    pass
+
+
+class SlipwayBot:
+    def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None):
+        self.api = (api or os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
+        self.access_code = access_code or os.environ.get("SLIPWAY_ACCESS_CODE", "")
+        if not self.access_code:
+            raise SlipwayError("the practice exchange needs your access code (access_code or SLIPWAY_ACCESS_CODE)")
+        self.key = private_key or load_key(key_file)
+        self.address = address_of(self.key)
+        self._info = None
+
+    def _headers(self, extra=None):
+        h = dict(extra or {})
+        h["Authorization"] = "Bearer " + self.access_code
+        return h
+
+    def _get(self, path):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.api + path, headers=self._headers()), timeout=15) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            raise SlipwayError(json.load(e).get("error", str(e)))
+
+    def practice_faucet(self, address=None, usdc=None, atom=None):
+        """Test USDC and ATOM to this key's wallet (limits per access code per day)."""
+        body = {"address": address or self.address}
+        if usdc is not None:
+            body["usdc"] = usdc
+        if atom is not None:
+            body["atom"] = atom
+        req = urllib.request.Request(self.api + "/v1/practice/faucet", data=json.dumps(body).encode(),
+                                     headers=self._headers({"Content-Type": "application/json"}))
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            raise SlipwayError(json.load(e).get("error", str(e)))
+
+    def practice_me(self):
+        """Your wallets, fills, volume, maker volume and profit."""
+        return self._get("/v1/practice/me")
+
+    def practice_leaderboard(self):
+        return self._get("/v1/practice/leaderboard")
+
+    def info(self):
+        return self._get("/v1/info")
+
+    def markets(self):
+        return self._get("/v1/markets")["markets"]
+
+    def book(self, market):
+        return self._get("/v1/book?market=%d" % int(market))
+
+    def trades(self, market):
+        return self._get("/v1/trades?market=%d" % int(market))["trades"]
+
+    def orders(self, market=None):
+        return self._get("/v1/orders?owner=" + self.address + ("&market=%d" % int(market) if market else ""))["orders"]
+
+    def balances(self):
+        return self._get("/v1/balances?address=" + self.address)["balances"]
+
+    def place(self, market, side, price, quantity, immediate=False):
+        """One order: side "buy" or "sell", price in dollars, quantity in tokens. immediate=True: fill now, cancel the rest."""
+        r = self.send([_place(self.address, market, side, price, quantity, immediate)])
+        r["order_id"] = (r.get("order_ids") or [None])[0]
+        return r
+
+    def cancel(self, order_id):
+        return self.send([_cancel(self.address, order_id)])
+
+    def cancel_all(self, market=None):
+        ids = [o["id"] for o in self.orders(market)]
+        return [self.send([_cancel(self.address, i) for i in ids[n:n + 20]]) for n in range(0, len(ids), 20)]
+
+    def batch(self, cancel=(), place=()):
+        """Cancels then places in one transaction; place items are dicts like place()'s arguments. At most 25."""
+        msgs = [_cancel(self.address, i) for i in cancel] + [_place(self.address, **o) for o in place]
+        if not msgs:
+            return {"ok": True, "note": "nothing to do"}
+        if len(msgs) > 25:
+            raise SlipwayError("at most 25 orders and cancels per batch")
+        return self.send(msgs)
+
+    def send(self, msgs, memo=""):
+        """Sign the messages and send them."""
+        if self._info is None:
+            self._info = self.info()
+        acct = self._get("/v1/account?address=" + self.address)
+        body = b"".join(_bytes(1, m) for m in msgs) + _str(2, memo)
+        pub = _any("/cosmos.crypto.secp256k1.PubKey", _bytes(1, public_key(self.key)))
+        signer = _bytes(1, pub) + _bytes(2, _bytes(1, _uint(1, 1))) + _uint(3, int(acct["sequence"]))
+        fee_info, g = self._info["fee"], self._info.get("gas")
+        if g:
+            gas = int(g["base"]) + int(g["per_message"]) * len(msgs)
+            amount = str(int((Decimal(gas) * Decimal(g["price_uusdc"])).to_integral_value(rounding="ROUND_CEILING")))
+        else:
+            gas, amount = int(fee_info["gas_limit"]), fee_info["amount"]
+        fee = _bytes(1, _str(1, fee_info["denom"]) + _str(2, amount)) + _uint(2, gas)
+        auth_info = _bytes(1, signer) + _bytes(2, fee)
+        sign_doc = _bytes(1, body) + _bytes(2, auth_info) + _str(3, self._info["chain_id"]) + _uint(4, int(acct["account_number"]))
+        raw = _bytes(1, body) + _bytes(2, auth_info) + _bytes(3, sign(self.key, sign_doc))
+        req = urllib.request.Request(self.api + "/v1/broadcast", data=json.dumps({"tx_bytes": base64.b64encode(raw).decode()}).encode(),
+                                     headers=self._headers({"Content-Type": "application/json"}))
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    def stream(self):
+        """Yields {height, time, trades, fills} for every new block."""
+        with urllib.request.urlopen(urllib.request.Request(self.api + "/v1/stream?owner=" + self.address, headers=self._headers())) as r:
+            data = []
+            for line in r:
+                line = line.decode().rstrip("\n")
+                if line.startswith("data: "):
+                    data.append(line[6:])
+                elif not line and data:
+                    yield json.loads("\n".join(data))
+                    data = []
+
+
+def _main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    path = argv[2] if len(argv) > 2 else "bot-key.json"
+    if cmd == "new-key":
+        if os.path.exists(path):
+            sys.exit(path + " already exists, not overwriting it.")
+        key = new_key()
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"private_key": key.hex(), "address": address_of(key)}, f, indent=1)
+        print("Key saved in %s (keep it private)." % path)
+        print("Address: " + address_of(key))
+    elif cmd == "address":
+        print(address_of(load_key(path)))
+    else:
+        print("usage: python slipway_practice.py new-key [file] | address [file]")
+
+
+if __name__ == "__main__":
+    _main(sys.argv)

@@ -1,0 +1,4 @@
+bot-key.json
+*.key.json
+__pycache__/
+node_modules/
