@@ -57,6 +57,41 @@ print(bot.practice_me())
 
 Prices are dollars per token; quantities are whole tokens ("2.5"). `immediate: true` fills now and cancels whatever is left.
 
+## CCXT and Freqtrade
+
+Already have a CCXT or Freqtrade bot? Point it at the practice exchange with a config change:
+
+- **CCXT-style bots** (Python): `python/slipway_ccxt.py` has CCXT's method names, return shapes and errors.
+  `Slipway({"apiKey": "<access code>", "keyFile": "bot-key.json"})`, then `load_markets`, `fetch_ticker`, `fetch_order_book`,
+  `create_order`, `fetch_order`, `fetch_my_trades`, `cancel_order` and the rest. With the `ccxt` package installed,
+  `slipway_ccxt.register()` adds a real `ccxt.slipway` exchange.
+- **Freqtrade**: `freqtrade/` has a launcher, a config and a sample strategy. See `freqtrade/README.md`.
+
+## How orders fill
+
+Slipway is a **batch auction**: every 2 seconds (one block) each market trades once, and everyone in that block trades
+at one clearing price.
+
+- A new order never fills on the spot: it's `open` first, and its fill shows up from the block it lands in.
+- **Taker**: an order that trades in the block it was placed. **Maker**: one that waited at least one block.
+- `immediate: true` (CCXT `timeInForce: "IOC"`) trades in its own block and returns the rest. There are no stop,
+  post-only or fill-or-kill orders; a CCXT `market` order is an immediate order with a worst price of last ± 5%.
+- Orders must be worth at least $1. Prices have 6 decimals; amounts are tokens with 6 decimals.
+- Public trades show one price per market per block, with no buyer or seller side.
+
+## Fees
+
+| 14-day volume | Taker | Maker |
+|---|---|---|
+| under $5M | 0.04% | 0.015% |
+| $5M+ | 0.035% | 0.01% |
+| $25M+ | 0.03% | 0.0075% |
+| $100M+ | 0.025% | 0.005% |
+| $500M+ | 0.02% | 0.001% |
+
+Your tier comes from your own buys and sells over the last 14 days. A network fee comes on top: about $0.0008 for one
+order (see `gas` in `/v1/info`). On the practice exchange the fees are paid in test USDC and count in your profit.
+
 ## Rules
 
 - Fake money only. The faucet has a daily limit per access code, and you can trade only from wallets your own code's faucet funded.

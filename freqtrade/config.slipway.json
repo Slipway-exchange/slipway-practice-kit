@@ -1,0 +1,88 @@
+{
+  "$comment": "Freqtrade on the Slipway practice exchange (Dec 1-30, 2026, fake money). Put your access code in exchange.key, make a key with: python ../python/slipway_practice.py new-key, and get test coins with the faucet first. See README.md.",
+  "max_open_trades": 1,
+  "stake_currency": "USDC",
+  "stake_amount": 10,
+  "tradable_balance_ratio": 0.9,
+  "fiat_display_currency": "USD",
+  "dry_run": false,
+  "cancel_open_orders_on_exit": true,
+  "trading_mode": "spot",
+  "timeframe": "1m",
+  "unfilledtimeout": {
+    "entry": 2,
+    "exit": 2,
+    "exit_timeout_count": 0,
+    "unit": "minutes"
+  },
+  "entry_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1,
+    "price_last_balance": 0.0
+  },
+  "exit_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1
+  },
+  "order_types": {
+    "entry": "limit",
+    "exit": "limit",
+    "emergency_exit": "market",
+    "force_exit": "market",
+    "stoploss": "market",
+    "stoploss_on_exchange": false
+  },
+  "order_time_in_force": {
+    "entry": "GTC",
+    "exit": "GTC"
+  },
+  "exchange": {
+    "name": "slipway",
+    "key": "your-practice-access-code",
+    "enable_ws": false,
+    "ccxt_config": {
+      "enableRateLimit": true,
+      "urls": {
+        "api": {
+          "public": "https://tradermarketcap.com/practice",
+          "private": "https://tradermarketcap.com/practice"
+        }
+      },
+      "options": {
+        "journalFile": "user_data/slipway-journal.json",
+        "keyFile": "bot-key.json"
+      }
+    },
+    "ccxt_async_config": {
+      "enableRateLimit": true,
+      "urls": {
+        "api": {
+          "public": "https://tradermarketcap.com/practice",
+          "private": "https://tradermarketcap.com/practice"
+        }
+      },
+      "options": {
+        "journalFile": "user_data/slipway-journal.json",
+        "keyFile": "bot-key.json"
+      }
+    },
+    "pair_whitelist": [
+      "SLIP/USDC",
+      "ATOM/USDC"
+    ],
+    "pair_blacklist": []
+  },
+  "pairlists": [
+    {
+      "method": "StaticPairList"
+    }
+  ],
+  "bot_name": "slipway-bot",
+  "initial_state": "running",
+  "force_entry_enable": true,
+  "internals": {
+    "process_throttle_secs": 5
+  }
+}
