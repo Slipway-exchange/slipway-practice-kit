@@ -100,3 +100,7 @@ order (see `gas` in `/v1/info`). On the practice exchange the fees are paid in t
 - It's a beta: the practice chain may be reset if something breaks. It closes December 30, 2026 at 11:59 PM CT.
 
 Leaderboard: https://tradermarketcap.com/arena · Slipway opens January 1, 2027: https://slipway.exchange
+
+## License
+
+MIT. See [LICENSE](LICENSE).
