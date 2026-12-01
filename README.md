@@ -57,15 +57,16 @@ print(bot.practice_me())
 
 Prices are dollars per token; quantities are whole tokens ("2.5"). `immediate: true` fills now and cancels whatever is left.
 
-## CCXT and Freqtrade
+## CCXT, Freqtrade and Hummingbot
 
-Already have a CCXT or Freqtrade bot? Point it at the practice exchange with a config change:
+Already have a CCXT, Freqtrade or Hummingbot bot? Point it at the practice exchange with a config change:
 
 - **CCXT-style bots** (Python): `python/slipway_ccxt.py` has CCXT's method names, return shapes and errors.
   `Slipway({"apiKey": "<access code>", "keyFile": "bot-key.json"})`, then `load_markets`, `fetch_ticker`, `fetch_order_book`,
   `create_order`, `fetch_order`, `fetch_my_trades`, `cancel_order` and the rest. With the `ccxt` package installed,
   `slipway_ccxt.register()` adds a real `ccxt.slipway` exchange.
 - **Freqtrade**: `freqtrade/` has a launcher, a config and a sample strategy. See `freqtrade/README.md`.
+- **Hummingbot** (2.x): `hummingbot/` has a `slipway` exchange connector, an installer and a pure market making config. See `hummingbot/README.md`.
 
 ## How orders fill
 
