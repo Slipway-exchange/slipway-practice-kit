@@ -1,0 +1,52 @@
+########################################################
+###       Pure market making strategy config         ###
+###   Slipway practice exchange, ATOM/USDC           ###
+########################################################
+
+template_version: 24
+strategy: pure_market_making
+exchange: slipway
+market: ATOM-USDC
+bid_spread: 0.2
+ask_spread: 0.2
+minimum_spread: -100
+# Slipway trades once every 2 s; refresh slower than a block so orders get a chance to rest (maker).
+order_refresh_time: 20
+max_order_age: 1800
+order_refresh_tolerance_pct: 0.1
+order_amount: 2
+price_ceiling: -1
+price_floor: -1
+moving_price_band_enabled: false
+price_ceiling_pct: 1
+price_floor_pct: -1
+price_band_refresh_time: 86400
+ping_pong_enabled: false
+inventory_skew_enabled: false
+inventory_target_base_pct: 50
+inventory_range_multiplier: 1
+inventory_price: 1
+order_levels: 1
+order_level_amount: 0
+order_level_spread: 1
+filled_order_delay: 10
+hanging_orders_enabled: false
+hanging_orders_cancel_pct: 10
+order_optimization_enabled: false
+ask_order_optimization_depth: 0
+bid_order_optimization_depth: 0
+add_transaction_costs: false
+price_source: current_market
+price_type: mid_price
+price_source_exchange:
+price_source_market:
+price_source_custom_api:
+custom_api_update_interval: 5
+take_if_crossed: false
+order_override:
+split_order_levels_enabled: false
+bid_order_level_spreads:
+ask_order_level_spreads:
+bid_order_level_amounts:
+ask_order_level_amounts:
+should_wait_order_cancel_confirmation: true
