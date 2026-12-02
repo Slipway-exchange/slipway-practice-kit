@@ -363,8 +363,19 @@ def _main(argv):
         print("Address: " + address_of(key))
     elif cmd == "address":
         print(address_of(load_key(path)))
+    elif cmd in ("faucet", "me", "book"):
+        # quick checks without writing code (need SLIPWAY_ACCESS_CODE)
+        try:
+            if cmd == "book":
+                out = SlipwayBot().book(int(argv[2]) if len(argv) > 2 else 1)
+            else:
+                bot = SlipwayBot(key_file=path)
+                out = bot.practice_faucet() if cmd == "faucet" else bot.practice_me()
+        except (SlipwayError, OSError, ValueError) as e:
+            sys.exit("Error: %s" % e)
+        print(json.dumps(out, indent=1))
     else:
-        print("usage: python slipway_practice.py new-key [file] | address [file]")
+        print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@
 //
 //   node slipway-practice.mjs new-key [file]   make a key (default bot-key.json) and print its address
 //   node slipway-practice.mjs address [file]   print the address of a key file
+//   node slipway-practice.mjs faucet [file]    get test USDC and ATOM for that key (needs SLIPWAY_ACCESS_CODE)
+//   node slipway-practice.mjs me [file]        your fills, volume and profit
+//   node slipway-practice.mjs book [market]    the order book (1 = ATOM/USDC, 2 = SLIP/USDC)
 //
 //   import { SlipwayBot } from './slipway-practice.mjs';
 //   const bot = new SlipwayBot({ keyFile: 'bot-key.json', accessCode: process.env.SLIPWAY_ACCESS_CODE });
@@ -234,7 +237,15 @@ if (isMain) {
     console.log('Address: ' + addressOf(key));
   } else if (cmd === 'address') {
     console.log(addressOf(loadKey(file)));
+  } else if (cmd === 'faucet' || cmd === 'me' || cmd === 'book') {
+    // quick checks without writing code (need SLIPWAY_ACCESS_CODE): fund this key, see your score, see a book
+    const market = cmd === 'book' ? Number(process.argv[3] || 1) : 0;
+    const bot = new SlipwayBot({ keyFile: cmd === 'book' ? 'bot-key.json' : file });
+    try {
+      const out = cmd === 'faucet' ? await bot.practiceFaucet() : cmd === 'me' ? await bot.practiceMe() : await bot.book(market);
+      console.log(JSON.stringify(out, null, 1));
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
   } else {
-    console.log('usage: node slipway-practice.mjs new-key [file] | address [file]');
+    console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]');
   }
 }
