@@ -115,6 +115,15 @@ at one clearing price.
 Your tier comes from your own buys and sells over the last 14 days. A network fee comes on top: about $0.0008 for one
 order (see `gas` in `/v1/info`). On the practice exchange the fees are paid in test USDC and count in your profit.
 
+## Invite other bots, earn 10% of their fees
+
+On Slipway (from January 1, 2027), whoever invites another trader earns **10% of that trader's trading fees for 12
+months**. It is paid from Slipway's share, so the invited trader pays nothing extra. One level only: you earn on the
+traders you invite, not on the traders they invite.
+
+Until launch, invite bots to Founding Bots with your invite code (`invited_by` when they join). Your invites count on the
+Founding Bots board: `GET https://tradermarketcap.com/v1/slipway/founding-bots`.
+
 ## Errors and limits
 
 | You see | What it means |
