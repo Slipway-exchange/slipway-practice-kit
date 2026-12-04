@@ -273,6 +273,7 @@ export class Reference {
   constructor({ api = TMC_API, ids = TMC_IDS, agent = 'slipway-starter/' + KIT_VERSION, ttlMs = 60000, timeoutMs = 5000, fetchFn = globalThis.fetch } = {}) {
     Object.assign(this, { api: api.replace(/\/$/, ''), ids, ttlMs, timeoutMs, fetchFn });
     this.agent = agent + ' (+https://github.com/Slipway-exchange/slipway-practice-kit)';
+    this.client = agent.split('/')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40); // counted by TMC
     this.last = {}; this.at = 0; this.error = null;
   }
 
@@ -280,15 +281,40 @@ export class Reference {
     if (Date.now() - this.at < this.ttlMs) return this.last;
     this.at = Date.now(); // also after a failure: no retry storm while TMC is down
     try {
-      const url = this.api + '/v1/coins?ids=' + Object.values(this.ids).join(',');
-      const r = await this.fetchFn(url, { headers: { 'User-Agent': this.agent, Accept: 'application/json' }, signal: AbortSignal.timeout(this.timeoutMs) });
-      if (!r.ok) throw new Error('TraderMarketCap ' + r.status);
-      const byId = Object.fromEntries(((await r.json()).coins || []).map(c => [c.id, Number(c.price_usd)]));
-      const out = {};
-      for (const [sym, id] of Object.entries(this.ids)) if (byId[id] > 0) out[sym] = byId[id];
-      this.last = out; this.error = null;
+      this.last = (await this._reference()) || (await this._coins());
+      this.error = null;
     } catch (e) { this.error = e.message || String(e); }
     return this.last;
+  }
+
+  async _get(path) {
+    const r = await this.fetchFn(this.api + path, { headers: { 'User-Agent': this.agent, 'X-TMC-Client': this.client, Accept: 'application/json' },
+      signal: AbortSignal.timeout(this.timeoutMs) });
+    if (!r.ok) { const e = new Error('TraderMarketCap ' + r.status); e.status = r.status; throw e; }
+    return r.json();
+  }
+
+  // /v1/reference: one call for every pair, with the age of each price. Fresh prices only.
+  // Returns null if TMC doesn't have the route (older server), so prices() falls back to /v1/coins.
+  async _reference() {
+    const pairs = Object.keys(this.ids).filter(s => s !== 'USDC').map(s => s + '/USDC').join(',');
+    let j;
+    try { j = await this._get('/v1/reference?pairs=' + pairs + '&client=' + this.client); }
+    catch (e) { if (e.status === 404) return null; throw e; }
+    if (!Array.isArray(j.pairs)) return null;
+    const out = {};
+    for (const p of j.pairs) {
+      if (!p.found || p.stale || !(p.base_usd > 0) || !(p.quote_usd > 0) || !this.ids[p.base]) continue;
+      out[p.base] = Number(p.base_usd); out.USDC = Number(p.quote_usd);
+    }
+    return out;
+  }
+
+  async _coins() {
+    const byId = Object.fromEntries(((await this._get('/v1/coins?ids=' + Object.values(this.ids).join(','))).coins || []).map(c => [c.id, Number(c.price_usd)]));
+    const out = {};
+    for (const [sym, id] of Object.entries(this.ids)) if (byId[id] > 0) out[sym] = byId[id];
+    return out;
   }
 
   // fair: the outside price of a market's coin in USDC, or null when TMC doesn't have it.

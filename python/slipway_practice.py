@@ -23,9 +23,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from decimal import Decimal
@@ -353,7 +355,7 @@ class SlipwayBot:
 # ---- outside reference price (TraderMarketCap) ----
 #
 # The order book only tells a bot what Slipway thinks. TraderMarketCap
-# (tradermarketcap.com, free, no key) gives the price everywhere else, so a bot
+# (tradermarketcap.com/v1/reference, free, no key) gives the price everywhere else, so a bot
 # can check its quotes against the outside world and stop quoting if USDC
 # itself slips. One call per minute at most, 5-second timeout. If it fails you
 # get the last good prices (or {}); the bot keeps going on its own book.
@@ -375,6 +377,7 @@ class Reference:
         self.api = api.rstrip("/")
         self.ids = dict(ids or TMC_IDS)
         self.agent = agent + " (+https://github.com/Slipway-exchange/slipway-practice-kit)"
+        self.client = re.sub(r"[^a-z0-9._-]", "", agent.split("/")[0].lower())[:40]  # counted by TMC
         self.ttl, self.timeout = ttl, timeout
         self._open = opener or urllib.request.urlopen
         self.last, self.at, self.error = {}, 0.0, None
@@ -384,16 +387,42 @@ class Reference:
             return self.last
         self.at = time.time()  # also after a failure: no retry storm while TMC is down
         try:
-            url = self.api + "/v1/coins?ids=" + ",".join(self.ids.values())
-            req = urllib.request.Request(url, headers={"User-Agent": self.agent, "Accept": "application/json"})
-            with self._open(req, timeout=self.timeout) as r:
-                coins = json.load(r).get("coins") or []
-            by_id = {c.get("id"): float(c.get("price_usd") or 0) for c in coins}
-            self.last = {sym: by_id[i] for sym, i in self.ids.items() if by_id.get(i, 0) > 0}
+            ref = self._reference()
+            self.last = ref if ref is not None else self._coins()
             self.error = None
         except Exception as e:  # noqa: BLE001 - any failure means "no fresh outside price"
             self.error = str(e)
         return self.last
+
+    def _get(self, path):
+        req = urllib.request.Request(self.api + path, headers={
+            "User-Agent": self.agent, "X-TMC-Client": self.client, "Accept": "application/json"})
+        with self._open(req, timeout=self.timeout) as r:
+            return json.load(r)
+
+    def _reference(self):
+        """/v1/reference: every pair in one call, fresh prices only. None if TMC doesn't have the route yet."""
+        pairs = ",".join(s + "/USDC" for s in self.ids if s != "USDC")
+        try:
+            j = self._get("/v1/reference?pairs=" + pairs + "&client=" + self.client)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+        if not isinstance(j.get("pairs"), list):
+            return None
+        out = {}
+        for p in j["pairs"]:
+            b, q = float(p.get("base_usd") or 0), float(p.get("quote_usd") or 0)
+            if p.get("found") and not p.get("stale") and b > 0 and q > 0 and p.get("base") in self.ids:
+                out[p["base"]], out["USDC"] = b, q
+        return out
+
+    def _coins(self):
+        coins = self._get("/v1/coins?ids=" + ",".join(self.ids.values())).get("coins") or []
+        by_id = {c.get("id"): float(c.get("price_usd") or 0) for c in coins}
+        return {sym: by_id[i] for sym, i in self.ids.items() if by_id.get(i, 0) > 0}
+
 
     def fair(self, market):
         p = self.prices()
