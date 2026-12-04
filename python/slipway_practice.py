@@ -367,8 +367,8 @@ class SlipwayBot:
 
 TMC_API = "https://tradermarketcap.com"
 KIT_VERSION = "1.1"
-# TraderMarketCap coin ids. SLIP gets added here once TraderMarketCap lists it.
-TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc"}
+# TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
+TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
 
 
@@ -401,21 +401,21 @@ class Reference:
             return json.load(r)
 
     def _reference(self):
-        """/v1/reference: every pair in one call, fresh prices only. None if TMC doesn't have the route yet."""
-        pairs = ",".join(s + "/USDC" for s in self.ids if s != "USDC")
+        """/v1/reference: every coin in one call, fresh prices only. None if TMC doesn't have the route yet."""
         try:
-            j = self._get("/v1/reference?pairs=" + pairs + "&client=" + self.client)
+            j = self._get("/v1/reference?ids=" + ",".join(self.ids.values()))
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
             raise
-        if not isinstance(j.get("pairs"), list):
+        if not isinstance(j.get("ids"), list):
             return None
+        sym = {i: s for s, i in self.ids.items()}
         out = {}
-        for p in j["pairs"]:
-            b, q = float(p.get("base_usd") or 0), float(p.get("quote_usd") or 0)
-            if p.get("found") and not p.get("stale") and b > 0 and q > 0 and p.get("base") in self.ids:
-                out[p["base"]], out["USDC"] = b, q
+        for c in j["ids"]:
+            p = float(c.get("price_usd") or 0)
+            if c.get("found") and not c.get("stale") and p > 0 and c.get("id") in sym:
+                out[sym[c["id"]]] = p
         return out
 
     def _coins(self):

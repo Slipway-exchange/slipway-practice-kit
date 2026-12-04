@@ -265,8 +265,8 @@ if (isMain) {
 
 export const TMC_API = 'https://tradermarketcap.com';
 export const KIT_VERSION = '1.1';
-// TraderMarketCap coin ids. SLIP gets added here once TraderMarketCap lists it.
-export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc' };
+// TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
+export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
 
 export class Reference {
@@ -294,19 +294,15 @@ export class Reference {
     return r.json();
   }
 
-  // /v1/reference: one call for every pair, with the age of each price. Fresh prices only.
+  // /v1/reference: one call for every coin, with the age of each price. Fresh prices only.
   // Returns null if TMC doesn't have the route (older server), so prices() falls back to /v1/coins.
   async _reference() {
-    const pairs = Object.keys(this.ids).filter(s => s !== 'USDC').map(s => s + '/USDC').join(',');
     let j;
-    try { j = await this._get('/v1/reference?pairs=' + pairs + '&client=' + this.client); }
+    try { j = await this._get('/v1/reference?ids=' + Object.values(this.ids).join(',')); }
     catch (e) { if (e.status === 404) return null; throw e; }
-    if (!Array.isArray(j.pairs)) return null;
-    const out = {};
-    for (const p of j.pairs) {
-      if (!p.found || p.stale || !(p.base_usd > 0) || !(p.quote_usd > 0) || !this.ids[p.base]) continue;
-      out[p.base] = Number(p.base_usd); out.USDC = Number(p.quote_usd);
-    }
+    if (!Array.isArray(j.ids)) return null;
+    const sym = Object.fromEntries(Object.entries(this.ids).map(([s, id]) => [id, s])), out = {};
+    for (const c of j.ids) if (c.found && !c.stale && c.price_usd > 0 && sym[c.id]) out[sym[c.id]] = Number(c.price_usd);
     return out;
   }
 

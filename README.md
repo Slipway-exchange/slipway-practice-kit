@@ -105,7 +105,7 @@ await tmc.usdcOk();               // false if USDC is 2%+ off $1
 
 Python: `Reference().fair(1)`, `usdc_ok()`. `example-maker.mjs` stops quoting if USDC slips, the CCXT adapter
 puts it in `fetch_ticker()["indexPrice"]` (turn off with `options: {"referencePrice": False}`), and the Hummingbot
-connector refuses orders 25%+ from it. SLIP is added once TraderMarketCap lists it. Practice prices are fake
+connector refuses orders 25%+ from it. SLIP gets a price once TraderMarketCap lists it. Practice prices are fake
 money and can drift from the real market.
 
 ## How orders fill
