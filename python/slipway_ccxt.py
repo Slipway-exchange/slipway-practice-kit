@@ -168,8 +168,10 @@ class Slipway:
             "minOrderValue": 1,        # the chain refuses orders under $1
             "watchFills": True,        # follow the block stream for fills
             "fillEmptyCandles": True,  # flat zero-volume candles for minutes with no trade, up to now
+            "referencePrice": True,    # fetch_ticker adds indexPrice: the outside price from TraderMarketCap (cached 60 s)
         }
         self.options.update(config.get("options") or {})
+        self._tmc = slipway_bot.Reference(agent="slipway-ccxt/" + slipway_bot.KIT_VERSION)
         self.walletAddress = None  # the key trades its own wallet
         self.privateKey = config.get("privateKey")
         self.keyFile = config.get("keyFile")
@@ -426,9 +428,19 @@ class Slipway:
             "percentage": (last - opn) / opn * 100 if opn and last is not None else None,
             "average": (opn + last) / 2 if opn is not None and last is not None else None,
             "baseVolume": base_vol, "quoteVolume": quote_vol,
+            # indexPrice: the coin's price everywhere else (TraderMarketCap), None if unknown or unreachable.
+            "indexPrice": self._index_price(m), "markPrice": None,
             # 24h figures come from the trades the bot API and this journal hold.
             "info": dict(row, trades_counted=len(day)),
         }
+
+    def _index_price(self, m):
+        if not self.options.get("referencePrice", True):
+            return None
+        try:
+            return self._tmc.fair(m["base"])
+        except Exception:  # noqa: BLE001 - the ticker never fails because of the outside price
+            return None
 
     def fetch_tickers(self, symbols=None, params=None):
         self.load_markets()

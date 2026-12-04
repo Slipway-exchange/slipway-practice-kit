@@ -249,3 +249,56 @@ if (isMain) {
     console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]');
   }
 }
+
+// ---- outside reference price (TraderMarketCap) ----
+//
+// The order book only tells a bot what Slipway thinks. TraderMarketCap
+// (tradermarketcap.com, free, no key) gives the price everywhere else, so a
+// bot can check its quotes against the outside world and stop quoting if USDC
+// itself slips. One call per minute at most, 5-second timeout. If it fails,
+// you get the last good prices (or {}); the bot keeps going on its own book.
+//
+//   const tmc = new Reference();                  // or new Reference({ agent: 'my-bot/1.0' })
+//   await tmc.prices();                           // { ATOM: 1.01, USDC: 0.9999 }
+//   await tmc.fair(1);                            // ATOM in USDC for market 1, or null
+//   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
+
+export const TMC_API = 'https://tradermarketcap.com';
+export const KIT_VERSION = '1.1';
+// TraderMarketCap coin ids. SLIP gets added here once TraderMarketCap lists it.
+export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc' };
+const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
+
+export class Reference {
+  constructor({ api = TMC_API, ids = TMC_IDS, agent = 'slipway-starter/' + KIT_VERSION, ttlMs = 60000, timeoutMs = 5000, fetchFn = globalThis.fetch } = {}) {
+    Object.assign(this, { api: api.replace(/\/$/, ''), ids, ttlMs, timeoutMs, fetchFn });
+    this.agent = agent + ' (+https://github.com/Slipway-exchange/slipway-practice-kit)';
+    this.last = {}; this.at = 0; this.error = null;
+  }
+
+  async prices() {
+    if (Date.now() - this.at < this.ttlMs) return this.last;
+    this.at = Date.now(); // also after a failure: no retry storm while TMC is down
+    try {
+      const url = this.api + '/v1/coins?ids=' + Object.values(this.ids).join(',');
+      const r = await this.fetchFn(url, { headers: { 'User-Agent': this.agent, Accept: 'application/json' }, signal: AbortSignal.timeout(this.timeoutMs) });
+      if (!r.ok) throw new Error('TraderMarketCap ' + r.status);
+      const byId = Object.fromEntries(((await r.json()).coins || []).map(c => [c.id, Number(c.price_usd)]));
+      const out = {};
+      for (const [sym, id] of Object.entries(this.ids)) if (byId[id] > 0) out[sym] = byId[id];
+      this.last = out; this.error = null;
+    } catch (e) { this.error = e.message || String(e); }
+    return this.last;
+  }
+
+  // fair: the outside price of a market's coin in USDC, or null when TMC doesn't have it.
+  async fair(market) {
+    const p = await this.prices(), base = MARKET_BASE[market] || market;
+    return p[base] > 0 && p.USDC > 0 ? p[base] / p.USDC : null;
+  }
+
+  async usdcOk(maxOffPct = 2) {
+    const u = (await this.prices()).USDC;
+    return !(u > 0) || Math.abs(u - 1) * 100 < maxOffPct;
+  }
+}

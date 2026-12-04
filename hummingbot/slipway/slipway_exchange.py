@@ -75,6 +75,9 @@ class SlipwayExchange(ExchangePyBase):
         self._open_cache: Tuple[float, List[Dict[str, Any]]] = (0.0, [])
         self._markets_by_id: Dict[str, Dict[str, Any]] = {}
         self._placed_height: Dict[str, int] = {}               # exchange order id -> block it landed in
+        # Outside price from TraderMarketCap (free, no key; cached 60 s, 5 s timeout). Used as a safety check
+        # before each order; if TMC is unreachable the connector trades on the book alone.
+        self._tmc = tx.Reference(agent="slipway-hummingbot/" + tx.KIT_VERSION)
         super().__init__(balance_asset_limit, rate_limits_share_pct)
         self._real_time_balance_update = False
 
@@ -387,6 +390,7 @@ class SlipwayExchange(ExchangePyBase):
         qty = Decimal(amount).quantize(CONSTANTS.TICK, rounding=ROUND_DOWN)
         if qty * px < CONSTANTS.MIN_ORDER_VALUE:
             raise ValueError(f"orders must be worth at least ${CONSTANTS.MIN_ORDER_VALUE} ({qty} x {px})")
+        await self._check_reference(trading_pair, side, px, immediate)
         px_s, qty_s = format(px.normalize(), "f"), format(qty.normalize(), "f")
         before = None
         if not self._stream_connected():
@@ -398,6 +402,20 @@ class SlipwayExchange(ExchangePyBase):
         if res.get("height"):
             self._placed_height[str(oid)] = int(res["height"])
         return str(oid), time.time()
+
+    async def _check_reference(self, trading_pair: str, side: str, px: Decimal, immediate: bool):
+        """Refuse new orders while USDC is off $1, and limit orders far from the price everywhere else."""
+        try:
+            usdc_ok = await asyncio.to_thread(self._tmc.usdc_ok)
+            fair = None if immediate else await asyncio.to_thread(self._tmc.fair, trading_pair.split("-")[0])
+        except Exception:  # the outside price is a check, never a reason to fail on its own
+            return
+        if not usdc_ok:
+            raise IOError("USDC is off $1 on TraderMarketCap; not placing new orders until it is back")
+        if fair:
+            gap = abs(px / Decimal(str(fair)) - 1)
+            if gap > CONSTANTS.REFERENCE_MAX_GAP:
+                raise ValueError(f"{side} at {px} is {gap:.0%} from the outside price {fair:.4f} (TraderMarketCap); not sent")
 
     async def _find_new_order(self, market, side, px, qty_base, before, tx_hash):
         """The transaction went out but the bot API didn't see its block in time: find the order it made."""

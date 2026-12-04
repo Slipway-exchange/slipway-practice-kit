@@ -25,6 +25,7 @@ import json
 import os
 import secrets
 import sys
+import time
 import urllib.parse
 import urllib.request
 from decimal import Decimal
@@ -347,6 +348,62 @@ class SlipwayBot:
                 elif not line and data:
                     yield json.loads("\n".join(data))
                     data = []
+
+
+# ---- outside reference price (TraderMarketCap) ----
+#
+# The order book only tells a bot what Slipway thinks. TraderMarketCap
+# (tradermarketcap.com, free, no key) gives the price everywhere else, so a bot
+# can check its quotes against the outside world and stop quoting if USDC
+# itself slips. One call per minute at most, 5-second timeout. If it fails you
+# get the last good prices (or {}); the bot keeps going on its own book.
+#
+#     tmc = Reference()            # or Reference(agent="my-bot/1.0")
+#     tmc.prices()                 # {"ATOM": 1.01, "USDC": 0.9999}
+#     tmc.fair(1)                  # ATOM in USDC for market 1, or None
+#     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
+
+TMC_API = "https://tradermarketcap.com"
+KIT_VERSION = "1.1"
+# TraderMarketCap coin ids. SLIP gets added here once TraderMarketCap lists it.
+TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc"}
+_MARKET_BASE = {1: "ATOM", 2: "SLIP"}
+
+
+class Reference:
+    def __init__(self, api=TMC_API, ids=None, agent="slipway-starter/" + KIT_VERSION, ttl=60.0, timeout=5.0, opener=None):
+        self.api = api.rstrip("/")
+        self.ids = dict(ids or TMC_IDS)
+        self.agent = agent + " (+https://github.com/Slipway-exchange/slipway-practice-kit)"
+        self.ttl, self.timeout = ttl, timeout
+        self._open = opener or urllib.request.urlopen
+        self.last, self.at, self.error = {}, 0.0, None
+
+    def prices(self):
+        if time.time() - self.at < self.ttl:
+            return self.last
+        self.at = time.time()  # also after a failure: no retry storm while TMC is down
+        try:
+            url = self.api + "/v1/coins?ids=" + ",".join(self.ids.values())
+            req = urllib.request.Request(url, headers={"User-Agent": self.agent, "Accept": "application/json"})
+            with self._open(req, timeout=self.timeout) as r:
+                coins = json.load(r).get("coins") or []
+            by_id = {c.get("id"): float(c.get("price_usd") or 0) for c in coins}
+            self.last = {sym: by_id[i] for sym, i in self.ids.items() if by_id.get(i, 0) > 0}
+            self.error = None
+        except Exception as e:  # noqa: BLE001 - any failure means "no fresh outside price"
+            self.error = str(e)
+        return self.last
+
+    def fair(self, market):
+        p = self.prices()
+        base = _MARKET_BASE.get(market, market)
+        return p[base] / p["USDC"] if p.get(base, 0) > 0 and p.get("USDC", 0) > 0 else None
+
+    def usdc_ok(self, max_off_pct=2.0):
+        u = self.prices().get("USDC", 0)
+        return not u > 0 or abs(u - 1) * 100 < max_off_pct
+
 
 
 def _main(argv):

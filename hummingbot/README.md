@@ -58,6 +58,12 @@ CONFIG_PASSWORD=... PYTHONPATH=shim python -m bin.hummingbot_quickstart --headle
 A source checkout or the Docker image doesn't need any of this. Startup errors from Binance (HTTP 451 in the US) come
 from Hummingbot's default rate oracle and don't affect Slipway.
 
+## Outside price check
+
+Before each order the connector reads the outside price from TraderMarketCap (free, no key; cached 60 s). It
+refuses limit orders 25%+ from it and pauses new orders while USDC is 2%+ off $1. If TraderMarketCap can't be
+reached, orders go out as usual.
+
 ## How Slipway differs from a typical exchange
 
 - **Batch auction.** Every 2 seconds (one block), each market trades once at a single price. A new order is always

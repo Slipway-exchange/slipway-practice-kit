@@ -90,6 +90,24 @@ Already have a CCXT, Freqtrade or Hummingbot bot? Point it at the practice excha
 - **Freqtrade**: `freqtrade/` has a launcher, a config and a sample strategy. See `freqtrade/README.md`.
 - **Hummingbot** (2.x): `hummingbot/` has a `slipway` exchange connector, an installer and a pure market making config. See `hummingbot/README.md`.
 
+## Outside price (TraderMarketCap)
+
+The order book only shows what Slipway thinks. `Reference` reads the price everywhere else from
+[TraderMarketCap](https://tradermarketcap.com) (free, no key): at most once a minute, 5-second timeout. If it can't be
+reached you get the last good prices and your bot carries on with the book.
+
+```js
+import { Reference } from './slipway-practice.mjs';
+const tmc = new Reference();      // add { agent: 'my-bot/1.0' } to name your bot
+await tmc.fair(1);                // ATOM in USDC, or null
+await tmc.usdcOk();               // false if USDC is 2%+ off $1
+```
+
+Python: `Reference().fair(1)`, `usdc_ok()`. `example-maker.mjs` stops quoting if USDC slips, the CCXT adapter
+puts it in `fetch_ticker()["indexPrice"]` (turn off with `options: {"referencePrice": False}`), and the Hummingbot
+connector refuses orders 25%+ from it. SLIP is added once TraderMarketCap lists it. Practice prices are fake
+money and can drift from the real market.
+
 ## How orders fill
 
 Slipway is a **batch auction**: every 2 seconds (one block) each market trades once, and everyone in that block trades

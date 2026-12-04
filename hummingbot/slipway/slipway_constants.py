@@ -19,6 +19,9 @@ MAX_TAKER_FEE = Decimal("0.0004")  # held on top of a buy for its fee
 BLOCK_SECONDS = 2.0                # one batch auction per market per block
 MARKET_SLIPPAGE = Decimal("0.05")  # MARKET orders: immediate, worst price last +/- 5%
 MAX_MSGS_PER_TX = 25
+# Refuse limit orders 25%+ from the outside price (TraderMarketCap): catches fat fingers and broken feeds.
+# Wide on purpose: practice prices are fake money and can drift from the real market.
+REFERENCE_MAX_GAP = Decimal("0.25")
 
 # Paths (bot API)
 INFO_PATH = "/v1/info"

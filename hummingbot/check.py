@@ -1,5 +1,5 @@
 """Check the Slipway connector outside a strategy: connect, wait until ready, show the book and balances,
-and with --order place a small buy far below the market and cancel it.
+and with --order place a small buy 20% below the best bid and cancel it.
 
     export SLIPWAY_ACCESS_CODE=your-practice-code
     python check.py bot-key.json [--pair ATOM-USDC] [--order]
@@ -35,7 +35,7 @@ async def main(a):
         print("best bid", ob.get_price(False), "best ask", ob.get_price(True))
         print("balances", {k: str(v) for k, v in ex.get_all_balances().items()})
         if a.order:
-            price = ex.quantize_order_price(a.pair, Decimal(str(ob.get_price(False))) * Decimal("0.5"))
+            price = ex.quantize_order_price(a.pair, Decimal(str(ob.get_price(False))) * Decimal("0.8"))  # under the 25% outside-price guard
             amount = ex.quantize_order_amount(a.pair, (Decimal("1.5") / price).quantize(Decimal("0.000001")))
             oid = ex.buy(a.pair, amount, OrderType.LIMIT, price)
             for _ in range(20):
