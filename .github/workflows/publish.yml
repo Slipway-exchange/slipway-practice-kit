@@ -10,6 +10,8 @@ permissions:
   id-token: write
 jobs:
   npm:
+    # On once npm's trusted publisher is set up (repo variable NPM_TRUSTED = true).
+    if: vars.NPM_TRUSTED == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
