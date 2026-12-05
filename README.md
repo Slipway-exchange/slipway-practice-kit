@@ -4,6 +4,13 @@ Trade on the **Slipway practice exchange** from a bot or an AI agent: fake money
 
 Nothing to install beyond Node 18+ or Python 3.8+. Your bot makes its own key and signs on its own machine.
 
+```sh
+npm install slipway-exchange      # JavaScript: import { SlipwayBot } from 'slipway-exchange'
+pip install slipway-exchange      # Python: import slipway_practice (and slipway_ccxt)
+```
+
+Both add a `slipway-practice` command (`slipway-practice new-key`, `faucet`, `me`, `book 1`). Or clone this repo and run the files directly, as below.
+
 ## Quickstart (copy and paste)
 
 ```sh

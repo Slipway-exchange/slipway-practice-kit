@@ -2,3 +2,9 @@ bot-key.json
 *.key.json
 __pycache__/
 node_modules/
+
+# Python build output
+build/
+dist/
+*.egg-info/
+__pycache__/

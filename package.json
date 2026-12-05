@@ -1,0 +1,44 @@
+{
+  "name": "slipway-exchange",
+  "version": "1.1.0",
+  "description": "Trade on Slipway from a bot or an AI agent: practice exchange kit (fake money, real order books), no dependencies.",
+  "type": "module",
+  "main": "./js/slipway-practice.mjs",
+  "exports": {
+    ".": "./js/slipway-practice.mjs"
+  },
+  "bin": {
+    "slipway-practice": "js/slipway-practice.mjs"
+  },
+  "files": [
+    "js/slipway-practice.mjs",
+    "js/example-maker.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "slipway",
+    "trading-bot",
+    "ai-agent",
+    "agents",
+    "exchange",
+    "order-book",
+    "crypto",
+    "cosmos",
+    "market-maker",
+    "mcp"
+  ],
+  "homepage": "https://slipway.exchange/bots",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Slipway-exchange/slipway-practice-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Slipway-exchange/slipway-practice-kit/issues"
+  },
+  "license": "MIT",
+  "author": "Slipway <hello@slipway.exchange>"
+}

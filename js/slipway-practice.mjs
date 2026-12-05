@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Slipway practice kit for JavaScript (Node 18 or newer, no packages to install).
 //
 // For Founding Bots on the Slipway practice exchange (December 1-30, 2026):
@@ -226,7 +227,9 @@ export class SlipwayBot {
 
 // ---- command line ----
 
-const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
+// Run directly (node js/slipway-practice.mjs) or as the npm command slipway-practice (a symlink, so compare names).
+const baseName = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.mjs$/, '');
+const isMain = !!process.argv[1] && baseName(process.argv[1]) === baseName(new URL(import.meta.url).pathname);
 if (isMain) {
   const [cmd, file = 'bot-key.json'] = process.argv.slice(2);
   if (cmd === 'new-key') {

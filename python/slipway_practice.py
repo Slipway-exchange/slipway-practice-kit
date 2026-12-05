@@ -464,5 +464,10 @@ def _main(argv):
         print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]")
 
 
-if __name__ == "__main__":
+def main():
+    """Entry point for the slipway-practice command (pip install slipway-exchange)."""
     _main(sys.argv)
+
+
+if __name__ == "__main__":
+    main()
