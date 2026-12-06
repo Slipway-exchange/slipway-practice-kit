@@ -121,6 +121,15 @@ const placeOrder = (owner, o) => any('/slipway.exchange.v1.MsgPlaceOrder', Buffe
 ]));
 const cancelOrder = (owner, id) => any('/slipway.exchange.v1.MsgCancelOrder', Buffer.concat([pb.str(1, owner), pb.uint(2, id)]));
 
+// Practice perpetual futures (BTC-PERP, ETH-PERP, ATOM-PERP; fake money). Side: long/buy or short/sell.
+const perpSide = s => (s === 'short' || s === 'sell' ? 2 : s === 'long' || s === 'buy' ? 1 : (() => { throw new Error('side must be long or short'); })());
+const perpPlace = (owner, o) => any('/slipway.perps.v1.MsgPlaceOrder', Buffer.concat([
+  pb.str(1, owner), pb.uint(2, o.market), pb.uint(3, perpSide(o.side)), pb.str(4, String(o.price)), pb.str(5, toBase(o.quantity)),
+  pb.uint(6, o.leverage || 1), o.reduceOnly ? pb.uint(7, 1) : Buffer.alloc(0), o.immediate ? pb.uint(8, 1) : Buffer.alloc(0),
+]));
+const perpCancel = (owner, id) => any('/slipway.perps.v1.MsgCancelOrder', Buffer.concat([pb.str(1, owner), pb.uint(2, id)]));
+const perpMargin = (url, owner, market, usdc) => any(url, Buffer.concat([pb.str(1, owner), pb.uint(2, market), pb.str(3, toBase(usdc))]));
+
 // ---- the client ----
 
 export class SlipwayBot {
@@ -182,6 +191,28 @@ export class SlipwayBot {
     if (msgs.length > 25) throw new Error('at most 25 orders and cancels per batch');
     return this.send(msgs);
   }
+
+  // ---- practice perps (only once the practice exchange has switched them on) ----
+  // perpsMarkets: index, mark and last price, funding rate, open interest, limits. perpsPositions: yours, with
+  // entry, margin, unrealized PnL and liquidation price. perpsOrders: your open perps orders.
+  async perpsMarkets() { return (await this.get('/v1/perps/markets')).markets || []; }
+  perpsMarket(market) { return this.get('/v1/perps/market?market=' + Number(market)); }
+  async perpsPositions() { return (await this.get('/v1/perps/positions?owner=' + this.address)).positions || []; }
+  async perpsOrders(market) { return (await this.get('/v1/perps/orders?owner=' + this.address + (market ? '&market=' + Number(market) : ''))).orders || []; }
+  // perpsPlace: { market, side: 'long'|'short', price: dollars, quantity: coins, leverage: 1-10, reduceOnly?, immediate? }.
+  // Margin is price x quantity / leverage in test USDC, held while the order is open.
+  perpsPlace(order) { return this.send([perpPlace(this.address, order)]); }
+  perpsCancel(orderId) { return this.send([perpCancel(this.address, orderId)]); }
+  // perpsClose: close a whole position now with a reduce-only order, at worst at this price.
+  async perpsClose(market, worstPrice) {
+    const p = (await this.perpsPositions()).find(x => Number(x.market_id) === Number(market));
+    if (!p || BigInt(p.size || 0) === 0n) return { ok: true, note: 'no position' };
+    const size = BigInt(p.size), qty = (size < 0n ? -size : size);
+    const quantity = (qty / 1000000n).toString() + '.' + (qty % 1000000n).toString().padStart(6, '0');
+    return this.perpsPlace({ market, side: size > 0n ? 'short' : 'long', price: worstPrice, quantity, leverage: 1, reduceOnly: true, immediate: true });
+  }
+  perpsAddMargin(market, usdc) { return this.send([perpMargin('/slipway.perps.v1.MsgAddMargin', this.address, market, usdc)]); }
+  perpsRemoveMargin(market, usdc) { return this.send([perpMargin('/slipway.perps.v1.MsgRemoveMargin', this.address, market, usdc)]); }
 
   // send signs and sends, one transaction at a time so each gets the next sequence number.
   send(msgs, memo = '') {

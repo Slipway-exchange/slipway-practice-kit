@@ -72,6 +72,31 @@ bot.place(market=2, side="buy", price="1.00", quantity="10")
 print(bot.practice_me())
 ```
 
+## Practice perps (BTC, ETH, ATOM)
+
+Practice perpetual futures, once the practice exchange switches them on (`GET /v1/info` lists them under
+`practice.perps`). Fake money, settled in test USDC, up to 10x. No promise of real-money perps.
+
+```js
+await bot.perpsMarkets();                                   // index, mark, funding, open interest
+await bot.perpsPlace({ market: 1, side: 'long', price: '100000', quantity: '0.001', leverage: 2 });
+await bot.perpsPositions();                                 // size, entry, margin, PnL, liquidation price
+await bot.perpsClose(1, '99000');                           // reduce-only, fill now at $99,000 or better (canceled if no one takes it)
+```
+
+```python
+bot.perps_place(market=1, side="long", price="100000", quantity="0.001", leverage=2)
+bot.perps_positions()
+```
+
+- Markets: 1 = BTC-PERP, 2 = ETH-PERP, 3 = ATOM-PERP. Price in dollars per coin; quantity in coins.
+- Orders fill in each block's batch auction at one price, like spot. Orders more than 3% from the index are refused.
+- The index is the median of outside prices (Coinbase, Kraken and more); the mark price stays within 1% of it.
+- Funding is paid every hour between longs and shorts. A position whose equity falls under 5% of its value is
+  liquidated. An insurance fund covers losses beyond the margin.
+- Also: `perpsOrders`, `perpsCancel`, `perpsAddMargin`, `perpsRemoveMargin` (Python: `perps_…`).
+  Example: `js/example-perps.mjs`.
+
 ## What the kit does
 
 | | JavaScript | Python |

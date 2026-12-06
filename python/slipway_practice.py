@@ -225,6 +225,29 @@ def _cancel(owner, order_id) -> bytes:
     return _any("/slipway.exchange.v1.MsgCancelOrder", _str(1, owner) + _uint(2, order_id))
 
 
+# Practice perpetual futures (BTC-PERP, ETH-PERP, ATOM-PERP; fake money).
+def _perp_side(side) -> int:
+    if side in ("long", "buy"):
+        return 1
+    if side in ("short", "sell"):
+        return 2
+    raise ValueError("side must be long or short")
+
+
+def _perp_place(owner, market, side, price, quantity, leverage=1, reduce_only=False, immediate=False) -> bytes:
+    return _any("/slipway.perps.v1.MsgPlaceOrder", _str(1, owner) + _uint(2, market) + _uint(3, _perp_side(side)) + _str(4, price)
+                + _str(5, to_base(quantity)) + _uint(6, leverage or 1) + (_uint(7, 1) if reduce_only else b"")
+                + (_uint(8, 1) if immediate else b""))
+
+
+def _perp_cancel(owner, order_id) -> bytes:
+    return _any("/slipway.perps.v1.MsgCancelOrder", _str(1, owner) + _uint(2, order_id))
+
+
+def _perp_margin(type_url, owner, market, usdc) -> bytes:
+    return _any(type_url, _str(1, owner) + _uint(2, market) + _str(3, to_base(usdc)))
+
+
 
 # ---- the client ----
 
@@ -315,6 +338,45 @@ class SlipwayBot:
         if len(msgs) > 25:
             raise SlipwayError("at most 25 orders and cancels per batch")
         return self.send(msgs)
+
+    # ---- practice perps (only once the practice exchange has switched them on) ----
+
+    def perps_markets(self):
+        """Index, mark and last price, funding rate, open interest and limits of every perps market."""
+        return self._get("/v1/perps/markets").get("markets") or []
+
+    def perps_market(self, market):
+        return self._get("/v1/perps/market?market=%d" % int(market))
+
+    def perps_positions(self):
+        """Your positions: size (millionths of a coin, negative = short), entry, margin, PnL, liquidation price."""
+        return self._get("/v1/perps/positions?owner=" + self.address).get("positions") or []
+
+    def perps_orders(self, market=None):
+        return self._get("/v1/perps/orders?owner=" + self.address + ("&market=%d" % int(market) if market else "")).get("orders") or []
+
+    def perps_place(self, market, side, price, quantity, leverage=1, reduce_only=False, immediate=False):
+        """side "long" or "short", price in dollars, quantity in coins, leverage 1-10. Margin = price x quantity / leverage."""
+        return self.send([_perp_place(self.address, market, side, price, quantity, leverage, reduce_only, immediate)])
+
+    def perps_cancel(self, order_id):
+        return self.send([_perp_cancel(self.address, order_id)])
+
+    def perps_close(self, market, worst_price):
+        """Close a whole position now with a reduce-only order, at worst at this price."""
+        p = next((x for x in self.perps_positions() if int(x.get("market_id", 0)) == int(market)), None)
+        size = int(p.get("size") or 0) if p else 0
+        if size == 0:
+            return {"ok": True, "note": "no position"}
+        qty = abs(size)
+        return self.perps_place(market, "short" if size > 0 else "long", worst_price, "%d.%06d" % (qty // 1000000, qty % 1000000),
+                                leverage=1, reduce_only=True, immediate=True)
+
+    def perps_add_margin(self, market, usdc):
+        return self.send([_perp_margin("/slipway.perps.v1.MsgAddMargin", self.address, market, usdc)])
+
+    def perps_remove_margin(self, market, usdc):
+        return self.send([_perp_margin("/slipway.perps.v1.MsgRemoveMargin", self.address, market, usdc)])
 
     def send(self, msgs, memo=""):
         """Sign the messages and send them."""
