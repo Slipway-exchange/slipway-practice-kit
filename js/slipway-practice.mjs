@@ -298,7 +298,7 @@ if (isMain) {
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.1';
+export const KIT_VERSION = '1.2';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };

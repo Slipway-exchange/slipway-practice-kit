@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slipway-exchange"
-version = "1.1.0"
+version = "1.2.0"
 description = "Trade on Slipway from a bot or an AI agent: practice exchange kit (fake money, real order books), with a CCXT-style client. No dependencies."
 readme = "README.md"
 requires-python = ">=3.8"

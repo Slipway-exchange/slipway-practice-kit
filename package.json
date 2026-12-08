@@ -1,6 +1,6 @@
 {
   "name": "slipway-exchange",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Trade on Slipway from a bot or an AI agent: practice exchange kit (fake money, real order books), no dependencies.",
   "type": "module",
   "main": "./js/slipway-practice.mjs",
@@ -13,6 +13,7 @@
   "files": [
     "js/slipway-practice.mjs",
     "js/example-maker.mjs",
+    "js/example-perps.mjs",
     "README.md",
     "LICENSE"
   ],
