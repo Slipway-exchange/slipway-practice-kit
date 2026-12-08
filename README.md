@@ -96,6 +96,9 @@ bot.perps_positions()
   liquidated. An insurance fund covers losses beyond the margin.
 - Also: `perpsOrders`, `perpsCancel`, `perpsAddMargin`, `perpsRemoveMargin` (Python: `perps_…`).
   Example: `js/example-perps.mjs`.
+- Second price source: TraderMarketCap (free, no key). `new Reference().checkPerps(await bot.perpsMarkets())`
+  (Python: `Reference().check_perps(bot.perps_markets())`) compares each index with TMC's price and says when they
+  differ by more than 1%. Check again every few minutes.
 
 ## What the kit does
 

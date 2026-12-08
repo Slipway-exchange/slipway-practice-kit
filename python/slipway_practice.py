@@ -430,7 +430,7 @@ class SlipwayBot:
 TMC_API = "https://tradermarketcap.com"
 KIT_VERSION = "1.1"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
-TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway"}
+TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
 
 
@@ -490,6 +490,21 @@ class Reference:
         p = self.prices()
         base = _MARKET_BASE.get(market, market)
         return p[base] / p["USDC"] if p.get(base, 0) > 0 and p.get("USDC", 0) > 0 else None
+
+    def check_perps(self, perps_markets, max_gap_pct=1.0):
+        """Practice perps index vs TraderMarketCap's price (a free second source). ok=False when they differ by
+        more than max_gap_pct or TMC has no price: pause new perps orders until they agree again."""
+        p = self.prices()
+        out = []
+        for m in perps_markets or []:
+            base = str(m.get("symbol", "")).split("-")[0]
+            index = float(m.get("index_price") or 0)
+            ref = p.get(base) if (p.get(base) or 0) > 0 else None
+            gap = abs(index - ref) / ref * 100 if ref and index > 0 else None
+            out.append({"market": int(m.get("id", 0)), "symbol": m.get("symbol"), "index": index, "tmc": ref,
+                        "gap_pct": None if gap is None else round(gap, 3),
+                        "ok": gap is not None and gap <= max_gap_pct and not m.get("stale")})
+        return out
 
     def usdc_ok(self, max_off_pct=2.0):
         u = self.prices().get("USDC", 0)

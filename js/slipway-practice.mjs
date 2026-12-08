@@ -300,7 +300,7 @@ if (isMain) {
 export const TMC_API = 'https://tradermarketcap.com';
 export const KIT_VERSION = '1.1';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
-export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway' };
+export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
 
 export class Reference {
@@ -351,6 +351,20 @@ export class Reference {
   async fair(market) {
     const p = await this.prices(), base = MARKET_BASE[market] || market;
     return p[base] > 0 && p.USDC > 0 ? p[base] / p.USDC : null;
+  }
+
+  // checkPerps compares practice perps index prices with TraderMarketCap's price for the same coin,
+  // a free second source: [{ market, symbol, index, tmc, gap_pct, ok }]. ok is false when they differ by more
+  // than maxGapPct (or TMC has no price): a bot can pause new perps orders until they agree again.
+  //   const tmc = new Reference(); const check = await tmc.checkPerps(await bot.perpsMarkets());
+  async checkPerps(perpsMarkets, { maxGapPct = 1 } = {}) {
+    const p = await this.prices();
+    return (perpsMarkets || []).map(m => {
+      const base = String(m.symbol || '').split('-')[0], index = Number(m.index_price), ref = p[base] > 0 ? p[base] : null;
+      const gap = ref && index > 0 ? Math.abs(index - ref) / ref * 100 : null;
+      return { market: Number(m.id), symbol: m.symbol, index, tmc: ref, gap_pct: gap == null ? null : Number(gap.toFixed(3)),
+        ok: gap != null && gap <= maxGapPct && !m.stale };
+    });
   }
 
   async usdcOk(maxOffPct = 2) {
