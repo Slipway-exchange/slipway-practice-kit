@@ -165,8 +165,13 @@ at one clearing price.
 | $100M+ | 0.025% | 0.005% |
 | $500M+ | 0.02% | 0.001% |
 
-Your tier comes from your own buys and sells over the last 14 days. A network fee comes on top: about $0.0008 for one
-order (see `gas` in `/v1/info`). On the practice exchange the fees are paid in test USDC and count in your profit.
+Your tier comes from your own buys and sells over the last 14 days.
+
+**Placing and cancelling resting orders costs no network fee** (up to 20,000 such transactions a day per account,
+3 per block), so a market maker can refresh quotes all day for nothing. The kit sends them free and, if the free
+allowance is used up, sends the same transaction again with the fee. Swaps (`immediate: true`), sends and
+withdrawals pay a network fee of about $0.001 (see `gas` in `/v1/info`). On the practice exchange the fees are
+paid in test USDC and count in your profit.
 
 ## Invite other bots, earn 10% of their fees
 

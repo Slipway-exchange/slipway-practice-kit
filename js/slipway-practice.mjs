@@ -173,15 +173,15 @@ export class SlipwayBot {
   // place puts one order: { market, side: 'buy'|'sell', price: dollars, quantity: tokens, immediate? }.
   // immediate: true means fill now and cancel whatever is left.
   async place(order) {
-    const r = await this.send([placeOrder(this.address, order)]);
+    const r = await this.send([placeOrder(this.address, order)], '', !order.immediate);
     return { ...r, order_id: (r.order_ids || [])[0] };
   }
-  cancel(orderId) { return this.send([cancelOrder(this.address, orderId)]); }
+  cancel(orderId) { return this.send([cancelOrder(this.address, orderId)], '', true); }
   // cancelAll cancels every open order (in one market, or all), up to 20 per transaction.
   async cancelAll(market) {
     const ids = (await this.orders(market)).map(o => o.id);
     const out = [];
-    for (let i = 0; i < ids.length; i += 20) out.push(await this.send(ids.slice(i, i + 20).map(id => cancelOrder(this.address, id))));
+    for (let i = 0; i < ids.length; i += 20) out.push(await this.send(ids.slice(i, i + 20).map(id => cancelOrder(this.address, id)), '', true));
     return out;
   }
   // batch cancels and places in one transaction (cancels first): { cancel: [ids], place: [orders] }, at most 25.
@@ -189,7 +189,7 @@ export class SlipwayBot {
     const msgs = [...cancel.map(id => cancelOrder(this.address, id)), ...place.map(o => placeOrder(this.address, o))];
     if (!msgs.length) return { ok: true, note: 'nothing to do' };
     if (msgs.length > 25) throw new Error('at most 25 orders and cancels per batch');
-    return this.send(msgs);
+    return this.send(msgs, '', place.every(o => !o.immediate));
   }
 
   // ---- practice perps (only once the practice exchange has switched them on) ----
@@ -214,14 +214,17 @@ export class SlipwayBot {
   perpsAddMargin(market, usdc) { return this.send([perpMargin('/slipway.perps.v1.MsgAddMargin', this.address, market, usdc)]); }
   perpsRemoveMargin(market, usdc) { return this.send([perpMargin('/slipway.perps.v1.MsgRemoveMargin', this.address, market, usdc)]); }
 
+  // Resting orders and cancels go out with no network fee (Slipway charges none for
+  // them, up to 20,000 a day per account); if the free allowance is used up, the
+  // kit sends the same transaction again with the normal fee.
   // send signs and sends, one transaction at a time so each gets the next sequence number.
-  send(msgs, memo = '') {
-    const run = (this._queue || Promise.resolve()).then(() => this._send(msgs, memo));
+  send(msgs, memo = '', free = false) {
+    const run = (this._queue || Promise.resolve()).then(() => this._send(msgs, memo, free));
     this._queue = run.catch(() => {});
     return run;
   }
 
-  async _send(msgs, memo) {
+  async _send(msgs, memo, free = false) {
     if (!this._info) this._info = await this.info();
     const acct = await this.get('/v1/account?address=' + this.address);
     const body = Buffer.concat([...msgs.map(m => pb.msg(1, m)), pb.str(2, memo)]);
@@ -230,13 +233,16 @@ export class SlipwayBot {
     const g = this._info.gas, f = this._info.fee;
     const gas = g ? Number(g.base) + Number(g.per_message) * msgs.length : Number(f.gas_limit);
     const amount = g ? String(Math.ceil(gas * Number(g.price_uusdc) - 1e-9)) : f.amount;
-    const fee = Buffer.concat([pb.msg(1, Buffer.concat([pb.str(1, f.denom), pb.str(2, amount)])), pb.uint(2, gas)]);
+    const coin = free ? Buffer.alloc(0) : pb.msg(1, Buffer.concat([pb.str(1, f.denom), pb.str(2, amount)]));
+    const fee = Buffer.concat([coin, pb.uint(2, gas)]);
     const authInfo = Buffer.concat([pb.msg(1, signer), pb.msg(2, fee)]);
     const signDoc = Buffer.concat([pb.bytes(1, body), pb.bytes(2, authInfo), pb.str(3, this._info.chain_id), pb.uint(4, acct.account_number)]);
     const raw = Buffer.concat([pb.bytes(1, body), pb.bytes(2, authInfo), pb.bytes(3, sign(this.key, signDoc))]);
     const r = await fetch(this.api + '/v1/broadcast', { method: 'POST', headers: this._headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ tx_bytes: raw.toString('base64') }) });
-    return r.json();
+    const out = await r.json();
+    if (free && out && !out.ok && /fee too low|insufficient fee/i.test(out.error || '')) return this._send(msgs, memo, false);
+    return out;
   }
 
   // stream calls onBlock({height, time, trades, fills}) for every new block until stopped.
@@ -298,7 +304,7 @@ if (isMain) {
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.2';
+export const KIT_VERSION = '1.3';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };

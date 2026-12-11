@@ -319,16 +319,16 @@ class SlipwayBot:
 
     def place(self, market, side, price, quantity, immediate=False):
         """One order: side "buy" or "sell", price in dollars, quantity in tokens. immediate=True: fill now, cancel the rest."""
-        r = self.send([_place(self.address, market, side, price, quantity, immediate)])
+        r = self.send([_place(self.address, market, side, price, quantity, immediate)], free=not immediate)
         r["order_id"] = (r.get("order_ids") or [None])[0]
         return r
 
     def cancel(self, order_id):
-        return self.send([_cancel(self.address, order_id)])
+        return self.send([_cancel(self.address, order_id)], free=True)
 
     def cancel_all(self, market=None):
         ids = [o["id"] for o in self.orders(market)]
-        return [self.send([_cancel(self.address, i) for i in ids[n:n + 20]]) for n in range(0, len(ids), 20)]
+        return [self.send([_cancel(self.address, i) for i in ids[n:n + 20]], free=True) for n in range(0, len(ids), 20)]
 
     def batch(self, cancel=(), place=()):
         """Cancels then places in one transaction; place items are dicts like place()'s arguments. At most 25."""
@@ -337,7 +337,7 @@ class SlipwayBot:
             return {"ok": True, "note": "nothing to do"}
         if len(msgs) > 25:
             raise SlipwayError("at most 25 orders and cancels per batch")
-        return self.send(msgs)
+        return self.send(msgs, free=not any(o.get("immediate") for o in place))
 
     # ---- practice perps (only once the practice exchange has switched them on) ----
 
@@ -378,8 +378,10 @@ class SlipwayBot:
     def perps_remove_margin(self, market, usdc):
         return self.send([_perp_margin("/slipway.perps.v1.MsgRemoveMargin", self.address, market, usdc)])
 
-    def send(self, msgs, memo=""):
-        """Sign the messages and send them."""
+    def send(self, msgs, memo="", free=False):
+        """Sign the messages and send them. free=True (resting orders and cancels) sends no
+        network fee, as Slipway charges none for them (up to 20,000 a day per account);
+        if the free allowance is used up, the same transaction goes again with the fee."""
         if self._info is None:
             self._info = self.info()
         acct = self._get("/v1/account?address=" + self.address)
@@ -392,14 +394,17 @@ class SlipwayBot:
             amount = str(int((Decimal(gas) * Decimal(g["price_uusdc"])).to_integral_value(rounding="ROUND_CEILING")))
         else:
             gas, amount = int(fee_info["gas_limit"]), fee_info["amount"]
-        fee = _bytes(1, _str(1, fee_info["denom"]) + _str(2, amount)) + _uint(2, gas)
+        fee = (b"" if free else _bytes(1, _str(1, fee_info["denom"]) + _str(2, amount))) + _uint(2, gas)
         auth_info = _bytes(1, signer) + _bytes(2, fee)
         sign_doc = _bytes(1, body) + _bytes(2, auth_info) + _str(3, self._info["chain_id"]) + _uint(4, int(acct["account_number"]))
         raw = _bytes(1, body) + _bytes(2, auth_info) + _bytes(3, sign(self.key, sign_doc))
         req = urllib.request.Request(self.api + "/v1/broadcast", data=json.dumps({"tx_bytes": base64.b64encode(raw).decode()}).encode(),
                                      headers=self._headers({"Content-Type": "application/json"}))
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
+            out = json.load(r)
+        if free and not out.get("ok") and any(w in (out.get("error") or "").lower() for w in ("fee too low", "insufficient fee")):
+            return self.send(msgs, memo, free=False)
+        return out
 
     def stream(self):
         """Yields {height, time, trades, fills} for every new block."""
@@ -428,7 +433,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.2"
+KIT_VERSION = "1.3"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
