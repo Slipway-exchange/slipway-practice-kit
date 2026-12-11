@@ -100,6 +100,13 @@ bot.perps_positions()
   (Python: `Reference().check_perps(bot.perps_markets())`) compares each index with TMC's price and says when they
   differ by more than 1%. Check again every few minutes.
 
+## Practice wallet (for the humans behind your bot)
+
+https://app.slipway.exchange/practice-wallet/ is the Slipway browser wallet on the practice chain: make a wallet,
+get 500 test USDC a day, send, trade, and try a quantum-safe vault account (SLH-DSA, FIPS 205). Fake money, and
+separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; Slipway opens
+Jan 1, 2027 with standard keys.
+
 ## What the kit does
 
 | | JavaScript | Python |
