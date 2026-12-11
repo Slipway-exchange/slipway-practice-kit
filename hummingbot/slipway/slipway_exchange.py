@@ -65,7 +65,7 @@ class SlipwayExchange(ExchangePyBase):
         self.address = self._signer.address
         self._chain_info: Optional[Dict[str, Any]] = None
         self._next_sequence: Optional[int] = None
-        self._outbox: List[Tuple[str, bytes, asyncio.Future]] = []
+        self._outbox: List[Tuple[str, bytes, asyncio.Future, bool]] = []
         self._outbox_task: Optional[asyncio.Task] = None
         self._fills: Dict[str, List[Dict[str, Any]]] = {}     # exchange order id -> fills seen on the stream
         self._fill_keys = set()
@@ -303,8 +303,10 @@ class SlipwayExchange(ExchangePyBase):
 
     # ---- sending transactions ----
 
-    async def _send_msgs(self, msgs: List[bytes]) -> Dict[str, Any]:
-        """Sign and broadcast one transaction. Only the outbox worker calls this, so sequences never collide."""
+    async def _send_msgs(self, msgs: List[bytes], free: bool = False) -> Dict[str, Any]:
+        """Sign and broadcast one transaction. Only the outbox worker calls this, so sequences never collide.
+        free=True (resting orders and cancels only) sends no network fee: Slipway charges none for them, up to
+        20,000 transactions a day per account. If the free allowance is used up, it goes again with the fee."""
         if self._chain_info is None:
             self._chain_info = await self._api_get(path_url=CONSTANTS.INFO_PATH, limit_id=CONSTANTS.INFO_PATH)
         acct = await self._api_get(path_url=CONSTANTS.ACCOUNT_PATH, params={"address": self.address},
@@ -322,7 +324,7 @@ class SlipwayExchange(ExchangePyBase):
             amount = str(int((Decimal(gas) * Decimal(g["price_uusdc"])).to_integral_value(rounding=ROUND_CEILING)))
         else:
             gas, amount = int(fee_info["gas_limit"]), fee_info["amount"]
-        fee = tx._bytes(1, tx._str(1, fee_info["denom"]) + tx._str(2, amount)) + tx._uint(2, gas)
+        fee = (b"" if free else tx._bytes(1, tx._str(1, fee_info["denom"]) + tx._str(2, amount))) + tx._uint(2, gas)
         auth_info = tx._bytes(1, signer_info) + tx._bytes(2, fee)
         sign_doc = (tx._bytes(1, body) + tx._bytes(2, auth_info) + tx._str(3, self._chain_info["chain_id"])
                     + tx._uint(4, int(acct["account_number"])))
@@ -337,12 +339,15 @@ class SlipwayExchange(ExchangePyBase):
         elif "sequence" in str(res.get("error", "")):
             self._next_sequence = None
         self._open_cache = (0.0, [])
+        if free and res.get("ok") is False and any(w in str(res.get("error", "")).lower() for w in ("fee too low", "insufficient fee")):
+            return await self._send_msgs(msgs, free=False)
         return res
 
-    async def _submit(self, kind: str, msg: bytes) -> Dict[str, Any]:
-        """Queue a place or cancel; everything queued within ~50 ms goes out in one transaction."""
+    async def _submit(self, kind: str, msg: bytes, free: bool = True) -> Dict[str, Any]:
+        """Queue a place or cancel; everything queued within ~50 ms goes out in one transaction.
+        free: no network fee (resting orders and cancels); a market order passes free=False."""
         fut = asyncio.get_event_loop().create_future()
-        self._outbox.append((kind, msg, fut))
+        self._outbox.append((kind, msg, fut, free))
         if self._outbox_task is None or self._outbox_task.done():
             self._outbox_task = asyncio.ensure_future(self._outbox_worker())
         return await fut
@@ -354,12 +359,12 @@ class SlipwayExchange(ExchangePyBase):
             try:
                 await self._send_batch(batch)
             except Exception as e:
-                for _, _, fut in batch:
+                for _, _, fut, _ in batch:
                     if not fut.done():
                         fut.set_exception(e)
 
     async def _send_batch(self, batch):
-        res = await self._send_msgs([m for _, m, _ in batch])
+        res = await self._send_msgs([m for _, m, _, _ in batch], free=all(f for _, _, _, f in batch))
         if res.get("ok") is False or res.get("error"):
             if len(batch) > 1:  # one bad order shouldn't sink the rest: send each on its own
                 for item in batch:
@@ -368,7 +373,7 @@ class SlipwayExchange(ExchangePyBase):
             batch[0][2].set_exception(IOError(res.get("error") or res.get("log") or "transaction failed"))
             return
         ids = list(res.get("order_ids") or [])
-        for kind, _, fut in batch:
+        for kind, _, fut, _ in batch:
             out = dict(res)
             if kind == "place":
                 out["order_id"] = ids.pop(0) if ids else None
@@ -395,7 +400,7 @@ class SlipwayExchange(ExchangePyBase):
         before = None
         if not self._stream_connected():
             before = {str(o["id"]) for o in await self._open_orders(max_age=0)}
-        res = await self._submit("place", tx._place(self.address, market, side, px_s, qty_s, immediate))
+        res = await self._submit("place", tx._place(self.address, market, side, px_s, qty_s, immediate), free=not immediate)
         oid = res.get("order_id")
         if oid is None:
             oid = await self._find_new_order(market, side, px, tx.to_base(qty_s), before, res.get("hash"))

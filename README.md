@@ -56,6 +56,8 @@ console.log(await bot.practiceMe());              // your fills, volume and prof
 ```
 
 `js/example-maker.mjs` is a small bot that keeps a buy and a sell resting around the middle of the book.
+`js/example-arb.mjs` keeps ATOM/USDC in line with the outside price (TraderMarketCap): it takes the cheap side when
+the gap beats fees plus a margin, and rests quotes around the outside price.
 
 ## 3. Trade with Python
 
