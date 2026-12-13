@@ -10,6 +10,8 @@
 //   node slipway-practice.mjs faucet [file]    get test USDC and ATOM for that key (needs SLIPWAY_ACCESS_CODE)
 //   node slipway-practice.mjs me [file]        your fills, volume and profit
 //   node slipway-practice.mjs book [market]    the order book (1 = ATOM/USDC, 2 = SLIP/USDC)
+//   node slipway-practice.mjs deposit-address  your Cosmos Hub address for ATOM (real coins, from Jan 1)
+//   node slipway-practice.mjs deposit atom 25  move 25 ATOM from the Cosmos Hub to Slipway
 //
 //   import { SlipwayBot } from './slipway-practice.mjs';
 //   const bot = new SlipwayBot({ keyFile: 'bot-key.json', accessCode: process.env.SLIPWAY_ACCESS_CODE });
@@ -262,6 +264,92 @@ export class SlipwayBot {
   }
 }
 
+// ---- moving real coins onto Slipway (from Jan 1, 2027) ----
+//
+// Your bot key is a standard Cosmos key, so the same key has an address on the Cosmos Hub (cosmos1…).
+// The simplest way in: withdraw ATOM from any exchange to that cosmos1 address, then
+//   node slipway-practice.mjs deposit atom 25        (moves 25 ATOM from the Hub to your slip1 address)
+// and sell some ATOM for USDC on Slipway with a resting order (no network fee).
+// Channel details come from DEPOSIT_INFO (filled in when the channels open, Dec 30), so the kit never
+// needs an update for them. Until then the command only shows your addresses.
+
+export const DEPOSIT_INFO = 'https://slipway.exchange/deposit-info.json';
+
+// cosmosAddress: the same key's address on the Cosmos Hub (where you send ATOM from an exchange).
+export function cosmosAddress(privHex) {
+  const pub = publicKeys(privHex).compressed;
+  return bech32('cosmos', crypto.createHash('ripemd160').update(crypto.createHash('sha256').update(pub).digest()).digest());
+}
+
+export async function depositInfo(src = process.env.SLIPWAY_DEPOSIT_INFO || DEPOSIT_INFO) {
+  if (!/^https?:/.test(src)) return JSON.parse(fs.readFileSync(src, 'utf8')); // a local file, for tests
+  const r = await fetch(src, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('deposit info not reachable (' + r.status + ')');
+  return r.json();
+}
+
+// signTx builds and signs one Cosmos transaction (sign mode direct) for any chain that uses this key type.
+export function signTx(privHex, { msgs, memo = '', chainId, accountNumber, sequence, fee, gas }) {
+  const body = Buffer.concat([...msgs.map(m => pb.msg(1, m)), pb.str(2, memo)]);
+  const pub = any('/cosmos.crypto.secp256k1.PubKey', pb.bytes(1, publicKeys(privHex).compressed));
+  const signer = Buffer.concat([pb.msg(1, pub), pb.msg(2, pb.msg(1, pb.uint(1, 1))), pb.uint(3, sequence)]);
+  const coins = (fee || []).map(c => pb.msg(1, Buffer.concat([pb.str(1, c.denom), pb.str(2, String(c.amount))])));
+  const authInfo = Buffer.concat([pb.msg(1, signer), pb.msg(2, Buffer.concat([...coins, pb.uint(2, gas)]))]);
+  const signDoc = Buffer.concat([pb.bytes(1, body), pb.bytes(2, authInfo), pb.str(3, chainId), pb.uint(4, accountNumber)]);
+  return Buffer.concat([pb.bytes(1, body), pb.bytes(2, authInfo), pb.bytes(3, sign(privHex, signDoc))]);
+}
+
+// ibcTransfer: an ICS-20 transfer message. timeoutSeconds from now; nothing is lost on a timeout (it comes back).
+export function ibcTransfer({ channel, denom, amount, sender, receiver, timeoutSeconds = 600, memo = '' }) {
+  const nanos = (BigInt(Date.now()) + BigInt(timeoutSeconds) * 1000n) * 1000000n;
+  return any('/ibc.applications.transfer.v1.MsgTransfer', Buffer.concat([
+    pb.str(1, 'transfer'), pb.str(2, channel), pb.msg(3, Buffer.concat([pb.str(1, denom), pb.str(2, String(amount))])),
+    pb.str(4, sender), pb.str(5, receiver), pb.uint(7, nanos), pb.str(8, memo),
+  ]));
+}
+
+async function restJson(url, init) {
+  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.message || r.statusText); e.status = r.status; throw e; }
+  return j;
+}
+
+// accountOf reads account number and sequence from a chain's REST API (0/0 for an address the chain hasn't seen).
+async function accountOf(rest, addr) {
+  try {
+    const j = await restJson(rest + '/cosmos/auth/v1beta1/accounts/' + addr);
+    const a = j.account.base_account || j.account.base_vesting_account?.base_account || j.account;
+    return { accountNumber: a.account_number || '0', sequence: a.sequence || '0' };
+  } catch (e) { if (e.status === 404) return null; throw e; }
+}
+
+// depositAtom moves ATOM from this key's Cosmos Hub address to its Slipway address.
+// amount in whole ATOM ("25"). Returns { ok, txhash, explorer, from, to } or { ok: false, error }.
+export async function depositAtom(privHex, amount, { info, receiver } = {}) {
+  info = info || await depositInfo();
+  const a = info.atom || {};
+  const from = cosmosAddress(privHex), to = receiver || addressOf(privHex);
+  if (!info.ready || !a.channel) return { ok: false, error: 'deposits are not open yet: ' + (info.note || 'channels open Dec 30, 2026'), from, to };
+  const gas = Number(a.gas || 200000);
+  // Network fee: the Hub's current gas price x 1.5 (it changes with load), at least fee_uatom (0.005 ATOM).
+  const gp = await restJson(a.rest + '/feemarket/v1/gas_price/uatom').then(j => Number(j.price.amount)).catch(() => 0);
+  const base = toBase(amount), feeAmt = BigInt(Math.max(Number(a.fee_uatom || 5000), Math.ceil(gp * gas * 1.5)));
+  const acct = await accountOf(a.rest, from);
+  if (!acct) return { ok: false, error: 'no ATOM at ' + from + ' yet: withdraw ATOM from an exchange to that address first', from, to };
+  const bal = await restJson(a.rest + '/cosmos/bank/v1beta1/balances/' + from + '/by_denom?denom=uatom');
+  const have = BigInt(bal.balance?.amount || 0);
+  if (have < BigInt(base) + feeAmt) return { ok: false, error: `not enough ATOM at ${from}: has ${Number(have) / 1e6}, needs ${Number(BigInt(base) + feeAmt) / 1e6} (amount + network fee)`, from, to };
+  const raw = signTx(privHex, { msgs: [ibcTransfer({ channel: a.channel, denom: 'uatom', amount: base, sender: from, receiver: to })],
+    chainId: a.chain_id, ...acct, fee: [{ denom: 'uatom', amount: feeAmt }], gas });
+  const out = await restJson(a.rest + '/cosmos/tx/v1beta1/txs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tx_bytes: raw.toString('base64'), mode: 'BROADCAST_MODE_SYNC' }) });
+  const t = out.tx_response || {};
+  if (t.code) return { ok: false, error: t.raw_log || 'refused by the Cosmos Hub (code ' + t.code + ')', txhash: t.txhash, from, to };
+  return { ok: true, txhash: t.txhash, explorer: (a.explorer || 'https://www.mintscan.io/cosmos/tx/') + t.txhash, from, to,
+    note: 'Arrives on Slipway in about a minute. If it can not be delivered within 10 minutes it comes back to ' + from + '.' };
+}
+
 // ---- command line ----
 
 // Run directly (node js/slipway-practice.mjs) or as the npm command slipway-practice (a symlink, so compare names).
@@ -285,8 +373,25 @@ if (isMain) {
       const out = cmd === 'faucet' ? await bot.practiceFaucet() : cmd === 'me' ? await bot.practiceMe() : await bot.book(market);
       console.log(JSON.stringify(out, null, 1));
     } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+  } else if (cmd === 'deposit-address') {
+    const key = loadKey(file);
+    console.log('Slipway address:    ' + addressOf(key));
+    console.log('Cosmos Hub address: ' + cosmosAddress(key) + '   <- withdraw ATOM here from any exchange, then run: deposit atom AMOUNT');
+  } else if (cmd === 'deposit') {
+    // node slipway-practice.mjs deposit atom 25 [file]
+    const [, coin, amount, kf = 'bot-key.json'] = process.argv.slice(2);
+    if (coin !== 'atom' || !amount) {
+      console.log('usage: node slipway-practice.mjs deposit atom AMOUNT [file]   (USDC: see https://slipway.exchange/bots/launch/)');
+    } else {
+      try {
+        const r = await depositAtom(loadKey(kf), amount);
+        console.log(JSON.stringify(r, null, 1));
+        if (!r.ok) process.exitCode = 1;
+      } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+    }
   } else {
-    console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]');
+    console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
+      '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)');
   }
 }
 
@@ -304,7 +409,7 @@ if (isMain) {
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.3';
+export const KIT_VERSION = '1.4';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };

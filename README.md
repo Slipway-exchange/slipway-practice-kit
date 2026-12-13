@@ -109,6 +109,24 @@ get 500 test USDC a day, send, trade, and try a quantum-safe vault account (SLH-
 separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; Slipway opens
 Jan 1, 2027 with standard keys.
 
+## Launch day: bring real coins (from Jan 1, 2027)
+
+Your practice key is your Slipway key, and the same key has a Cosmos Hub address. The simplest way in:
+
+```sh
+npx slipway-practice deposit-address          # prints your slip1 and cosmos1 addresses
+# withdraw ATOM from any exchange to the cosmos1 address, then:
+npx slipway-practice deposit atom 25          # moves 25 ATOM from the Cosmos Hub to Slipway (~1 minute)
+```
+
+Python: `slipway-practice deposit-address` and `slipway-practice deposit atom 25` (or `python slipway_practice.py ...`).
+In code: `depositAtom(key, '25')` (JS) or `deposit_atom(key, "25")` (Python).
+
+Then sell some ATOM for USDC on ATOM/USDC with a resting order (no network fee). The kit reads the channel from
+https://slipway.exchange/deposit-info.json, which is filled in when the channels open on Dec 30; before that the
+command only shows your addresses. A deposit that can't be delivered within 10 minutes comes back to you.
+Everything about day one: https://slipway.exchange/bots/launch/
+
 ## What the kit does
 
 | | JavaScript | Python |

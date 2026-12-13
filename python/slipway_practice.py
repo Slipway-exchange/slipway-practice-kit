@@ -6,6 +6,8 @@ its own machine; the practice API only passes the signed transaction on.
 
     python slipway_practice.py new-key [file]   make a key (default bot-key.json) and print its address
     python slipway_practice.py address [file]   print the address of a key file
+    python slipway_practice.py deposit-address  your Cosmos Hub address for ATOM (real coins, from Jan 1)
+    python slipway_practice.py deposit atom 25  move 25 ATOM from the Cosmos Hub to Slipway
 
     from slipway_practice import SlipwayBot
     bot = SlipwayBot(key_file="bot-key.json", access_code="...")   # or set SLIPWAY_ACCESS_CODE
@@ -433,7 +435,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.3"
+KIT_VERSION = "1.4"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -517,6 +519,97 @@ class Reference:
 
 
 
+# ---- moving real coins onto Slipway (from Jan 1, 2027) ----
+#
+# Your bot key is a standard Cosmos key, so the same key has an address on the Cosmos Hub (cosmos1...).
+# The simplest way in: withdraw ATOM from any exchange to that cosmos1 address, then
+#     python slipway_practice.py deposit atom 25      (moves 25 ATOM from the Hub to your slip1 address)
+# and sell some ATOM for USDC on Slipway with a resting order (no network fee).
+# Channel details come from DEPOSIT_INFO (filled in when the channels open, Dec 30).
+
+DEPOSIT_INFO = "https://slipway.exchange/deposit-info.json"
+
+
+def cosmos_address(priv: bytes) -> str:
+    """The same key's address on the Cosmos Hub (where you send ATOM from an exchange)."""
+    return _bech32("cosmos", _ripemd160(hashlib.sha256(public_key(priv)).digest()))
+
+
+def _rest(url, body=None):
+    req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Content-Type": "application/json", "User-Agent": "slipway-exchange-kit"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise SlipwayError("%s: %s" % (url, e.code))
+
+
+def deposit_info(src=None):
+    src = src or os.environ.get("SLIPWAY_DEPOSIT_INFO") or DEPOSIT_INFO
+    if not src.startswith("http"):
+        with open(src) as f:
+            return json.load(f)
+    j = _rest(src)
+    if j is None:
+        raise SlipwayError("deposit info not reachable")
+    return j
+
+
+def sign_tx(priv: bytes, msgs, chain_id, account_number, sequence, fee, gas, memo="") -> bytes:
+    """One signed Cosmos transaction (sign mode direct) for any chain that uses this key type."""
+    body = b"".join(_bytes(1, m) for m in msgs) + _str(2, memo)
+    pub = _any("/cosmos.crypto.secp256k1.PubKey", _bytes(1, public_key(priv)))
+    signer = _bytes(1, pub) + _bytes(2, _bytes(1, _uint(1, 1))) + _uint(3, int(sequence))
+    coins = b"".join(_bytes(1, _str(1, c["denom"]) + _str(2, str(c["amount"]))) for c in fee)
+    auth_info = _bytes(1, signer) + _bytes(2, coins + _uint(2, gas))
+    sign_doc = _bytes(1, body) + _bytes(2, auth_info) + _str(3, chain_id) + _uint(4, int(account_number))
+    return _bytes(1, body) + _bytes(2, auth_info) + _bytes(3, sign(priv, sign_doc))
+
+
+def ibc_transfer(channel, denom, amount, sender, receiver, timeout_seconds=600, memo="") -> bytes:
+    """An ICS-20 transfer. Nothing is lost on a timeout: the coins come back."""
+    nanos = (int(time.time() * 1000) + timeout_seconds * 1000) * 1000000
+    return _any("/ibc.applications.transfer.v1.MsgTransfer", _str(1, "transfer") + _str(2, channel)
+                + _bytes(3, _str(1, denom) + _str(2, str(amount))) + _str(4, sender) + _str(5, receiver)
+                + _uint(7, nanos) + _str(8, memo))
+
+
+def deposit_atom(priv: bytes, amount, info=None, receiver=None) -> dict:
+    """Move ATOM (whole ATOM, "25") from this key's Cosmos Hub address to its Slipway address."""
+    info = info or deposit_info()
+    a = info.get("atom") or {}
+    frm, to = cosmos_address(priv), receiver or address_of(priv)
+    if not info.get("ready") or not a.get("channel"):
+        return {"ok": False, "error": "deposits are not open yet: " + (info.get("note") or "channels open Dec 30, 2026"), "from": frm, "to": to}
+    gas = int(a.get("gas") or 200000)
+    gp = 0.0
+    try:
+        gp = float(_rest(a["rest"] + "/feemarket/v1/gas_price/uatom")["price"]["amount"])
+    except Exception:
+        pass
+    fee_amt = max(int(a.get("fee_uatom") or 5000), int(-(-gp * gas * 1.5 // 1)))
+    base = int(to_base(amount))
+    acc = _rest(a["rest"] + "/cosmos/auth/v1beta1/accounts/" + frm)
+    if not acc:
+        return {"ok": False, "error": "no ATOM at %s yet: withdraw ATOM from an exchange to that address first" % frm, "from": frm, "to": to}
+    ac = acc["account"]
+    ac = ac.get("base_account") or (ac.get("base_vesting_account") or {}).get("base_account") or ac
+    bal = int(((_rest(a["rest"] + "/cosmos/bank/v1beta1/balances/%s/by_denom?denom=uatom" % frm) or {}).get("balance") or {}).get("amount") or 0)
+    if bal < base + fee_amt:
+        return {"ok": False, "error": "not enough ATOM at %s: has %s, needs %s (amount + network fee)" % (frm, bal / 1e6, (base + fee_amt) / 1e6), "from": frm, "to": to}
+    raw = sign_tx(priv, [ibc_transfer(a["channel"], "uatom", base, frm, to)], a["chain_id"], ac.get("account_number") or 0,
+                  ac.get("sequence") or 0, [{"denom": "uatom", "amount": fee_amt}], gas)
+    out = _rest(a["rest"] + "/cosmos/tx/v1beta1/txs", {"tx_bytes": base64.b64encode(raw).decode(), "mode": "BROADCAST_MODE_SYNC"}) or {}
+    t = out.get("tx_response") or {}
+    if t.get("code"):
+        return {"ok": False, "error": t.get("raw_log") or "refused by the Cosmos Hub (code %s)" % t["code"], "txhash": t.get("txhash"), "from": frm, "to": to}
+    return {"ok": True, "txhash": t.get("txhash"), "explorer": (a.get("explorer") or "https://www.mintscan.io/cosmos/tx/") + str(t.get("txhash")),
+            "from": frm, "to": to, "note": "Arrives on Slipway in about a minute. If it can not be delivered within 10 minutes it comes back to " + frm + "."}
+
+
 def _main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     path = argv[2] if len(argv) > 2 else "bot-key.json"
@@ -542,8 +635,26 @@ def _main(argv):
         except (SlipwayError, OSError, ValueError) as e:
             sys.exit("Error: %s" % e)
         print(json.dumps(out, indent=1))
+    elif cmd == "deposit-address":
+        key = load_key(path)
+        print("Slipway address:    " + address_of(key))
+        print("Cosmos Hub address: " + cosmos_address(key) + "   <- withdraw ATOM here from any exchange, then run: deposit atom AMOUNT")
+    elif cmd == "deposit":
+        coin = argv[2] if len(argv) > 2 else ""
+        amount = argv[3] if len(argv) > 3 else ""
+        if coin != "atom" or not amount:
+            print("usage: python slipway_practice.py deposit atom AMOUNT [file]   (USDC: see https://slipway.exchange/bots/launch/)")
+            return
+        try:
+            out = deposit_atom(load_key(argv[4] if len(argv) > 4 else "bot-key.json"), amount)
+        except (SlipwayError, OSError, ValueError) as e:
+            sys.exit("Error: %s" % e)
+        print(json.dumps(out, indent=1))
+        if not out.get("ok"):
+            sys.exit(1)
     else:
-        print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]")
+        print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n"
+              "       python slipway_practice.py deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)")
 
 
 def main():
