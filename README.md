@@ -28,9 +28,13 @@ node js/slipway-practice.mjs new-key
 node js/slipway-practice.mjs faucet
 node js/slipway-practice.mjs book 1
 node js/example-maker.mjs
+
+# Or skip the code: a ready-made maker that keeps your bot trading every day (Ctrl+C stops it and cancels its orders).
+node js/slipway-practice.mjs practice-bot          # SLIP/USDC; add "atom" for ATOM/USDC
 ```
 
-Python works the same way: `python python/slipway_practice.py new-key | faucet | me | book 1`.
+Python works the same way: `python python/slipway_practice.py new-key | faucet | me | book 1 | practice-bot`.
+Installed from npm or PyPI (`slipway-exchange`), the command is `npx slipway-practice practice-bot` or `slipway-practice practice-bot`.
 Check your score any time with `node js/slipway-practice.mjs me`, or watch https://tradermarketcap.com/arena.
 
 ## 1. Get in

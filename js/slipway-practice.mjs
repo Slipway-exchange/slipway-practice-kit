@@ -10,6 +10,7 @@
 //   node slipway-practice.mjs faucet [file]    get test USDC and ATOM for that key (needs SLIPWAY_ACCESS_CODE)
 //   node slipway-practice.mjs me [file]        your fills, volume and profit
 //   node slipway-practice.mjs book [market]    the order book (1 = ATOM/USDC, 2 = SLIP/USDC)
+//   node slipway-practice.mjs practice-bot     a ready-made maker that keeps trading (Ctrl+C stops it)
 //   node slipway-practice.mjs deposit-address  your Cosmos Hub address for ATOM (real coins, from Jan 1)
 //   node slipway-practice.mjs deposit atom 25  move 25 ATOM from the Cosmos Hub to Slipway
 //
@@ -265,6 +266,61 @@ export class SlipwayBot {
   }
 }
 
+// ---- practice-bot: a ready-made maker that keeps trading on its own ----
+//
+//   SLIPWAY_ACCESS_CODE=your-code npx slipway-practice practice-bot [slip|atom] [file]
+//
+// Keeps one buy and one sell resting just around the middle of the book, moves them every 30 seconds,
+// tops up from the practice faucet once a day, and cancels its orders when you stop it (Ctrl+C).
+// Resting orders cost no network fee, and fills count as maker volume on the leaderboard.
+export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSide = 25, everyMs = 30000, log = console.log, signal } = {}) {
+  const tmc = new Reference({ agent: 'slipway-practice-bot/' + KIT_VERSION });
+  const base = market === 1 ? 'uatom' : 'uslip';
+  let faucetDay = '', quotes = 0, stopped = false;
+  const stop = async () => {
+    if (stopped) return; stopped = true;
+    const open = (await bot.orders(market).catch(() => [])).map(o => o.id);
+    if (open.length) await bot.cancelAll(market).catch(() => {});
+    log('stopped, cancelled ' + open.length + ' open orders');
+  };
+  signal?.addEventListener('abort', stop);
+  log('practice-bot on market ' + market + ' (' + (market === 1 ? 'ATOM' : 'SLIP') + '/USDC) for ' + bot.address);
+  while (!stopped) {
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      const bal = await bot.balances();
+      const amt = d => Number((Array.isArray(bal) ? (bal.find(b => b.denom === d) || {}).amount : bal[d]) || 0) / 1e6;
+      if (faucetDay !== day && amt('uusdc') < usdPerSide * 4) {
+        faucetDay = day;
+        log('faucet: ' + JSON.stringify(await bot.practiceFaucet().catch(e => ({ error: e.message }))));
+      }
+      const mine = await bot.orders(market), open = mine.map(o => o.id);
+      // money held by our own open orders comes back when this same batch cancels them
+      const heldUsd = mine.filter(o => /buy/i.test(o.side)).reduce((t, o) => t + Number(o.price) * Number(o.quantity) / 1e6, 0);
+      const heldBase = mine.filter(o => /sell/i.test(o.side)).reduce((t, o) => t + Number(o.quantity) / 1e6, 0);
+      if (!(await tmc.usdcOk())) { if (open.length) await bot.batch({ cancel: open }); log('USDC is off $1 on TraderMarketCap, not quoting'); }
+      else {
+        const book = await bot.book(market);
+        const bid = Math.max(0, ...(book.bids || []).map(l => Number(l.price))), ask = Math.min(Infinity, ...(book.asks || []).map(l => Number(l.price)));
+        const mid = bid > 0 && ask < Infinity ? (bid + ask) / 2 : await tmc.fair(market);
+        if (!(mid > 0)) log('book is empty on one side, waiting');
+        else {
+          const buyPx = mid * (1 - spread), sellPx = mid * (1 + spread), place = [];
+          const buyQty = Math.min(usdPerSide, (amt('uusdc') + heldUsd) * 0.98) / buyPx;
+          const sellQty = Math.min(usdPerSide / sellPx, (amt(base) + heldBase) * 0.999);
+          if (buyQty * buyPx >= 1) place.push({ market, side: 'buy', price: buyPx.toFixed(4), quantity: (Math.floor(buyQty * 100) / 100).toFixed(2) });
+          if (sellQty * sellPx >= 1) place.push({ market, side: 'sell', price: sellPx.toFixed(4), quantity: (Math.floor(sellQty * 100) / 100).toFixed(2) });
+          const r = await bot.batch({ cancel: open, place });
+          quotes++;
+          log(new Date().toISOString() + ' mid ' + mid.toFixed(4) + ' ' + (r.ok === false || r.code ? 'error: ' + (r.error || r.log || r.code) : 'quoting ' + place.map(o => o.side).join('+')));
+        }
+      }
+    } catch (e) { log('error: ' + e.message); }
+    await new Promise(res => { const t = setTimeout(res, everyMs); signal?.addEventListener('abort', () => { clearTimeout(t); res(); }); });
+  }
+  return { quotes };
+}
+
 // ---- moving real coins onto Slipway (from Jan 1, 2027) ----
 //
 // Your bot key is a standard Cosmos key, so the same key has an address on the Cosmos Hub (cosmos1…).
@@ -374,6 +430,17 @@ if (isMain) {
       const out = cmd === 'faucet' ? await bot.practiceFaucet() : cmd === 'me' ? await bot.practiceMe() : await bot.book(market);
       console.log(JSON.stringify(out, null, 1));
     } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+  } else if (cmd === 'practice-bot') {
+    // npx slipway-practice practice-bot [slip|atom] [file]   (needs SLIPWAY_ACCESS_CODE)
+    const [, mk = 'slip', kf = 'bot-key.json'] = process.argv.slice(2);
+    try {
+      const bot = new SlipwayBot({ keyFile: kf });
+      const ac = new AbortController();
+      process.on('SIGINT', () => { ac.abort(); setTimeout(() => process.exit(0), 8000); });
+      process.on('SIGTERM', () => { ac.abort(); setTimeout(() => process.exit(0), 8000); });
+      await runPracticeBot(bot, { market: mk === 'atom' ? 1 : 2, signal: ac.signal });
+      process.exit(0);
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
   } else if (cmd === 'deposit-address') {
     const key = loadKey(file);
     console.log('Slipway address:    ' + addressOf(key));
@@ -392,6 +459,7 @@ if (isMain) {
     }
   } else {
     console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
+      '       node slipway-practice.mjs practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n' +
       '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)');
   }
 }
@@ -410,7 +478,7 @@ if (isMain) {
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.4';
+export const KIT_VERSION = '1.5';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };

@@ -6,6 +6,7 @@ its own machine; the practice API only passes the signed transaction on.
 
     python slipway_practice.py new-key [file]   make a key (default bot-key.json) and print its address
     python slipway_practice.py address [file]   print the address of a key file
+    python slipway_practice.py practice-bot     a ready-made maker that keeps trading (Ctrl+C stops it)
     python slipway_practice.py deposit-address  your Cosmos Hub address for ATOM (real coins, from Jan 1)
     python slipway_practice.py deposit atom 25  move 25 ATOM from the Cosmos Hub to Slipway
 
@@ -437,7 +438,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.4"
+KIT_VERSION = "1.5"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -519,6 +520,75 @@ class Reference:
         u = self.prices().get("USDC", 0)
         return not u > 0 or abs(u - 1) * 100 < max_off_pct
 
+
+
+# ---- practice-bot: a ready-made maker that keeps trading on its own ----
+#
+#   SLIPWAY_ACCESS_CODE=your-code slipway-practice practice-bot [slip|atom] [file]
+#
+# Keeps one buy and one sell resting just around the middle of the book, moves them every 30 seconds,
+# tops up from the practice faucet once a day, and cancels its orders when you stop it (Ctrl+C).
+# Resting orders cost no network fee, and fills count as maker volume on the leaderboard.
+
+def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0, log=print, stop_after=None):
+    import time as _t
+    tmc = Reference(agent="slipway-practice-bot/" + KIT_VERSION)
+    base = "uatom" if market == 1 else "uslip"
+    faucet_day, quotes, started = "", 0, _t.time()
+    log("practice-bot on market %d (%s/USDC) for %s" % (market, "ATOM" if market == 1 else "SLIP", bot.address))
+    try:
+        while stop_after is None or _t.time() - started < stop_after:
+            try:
+                day = _t.strftime("%Y-%m-%d", _t.gmtime())
+                bal = bot.balances()
+                amt = lambda d: float((bal.get(d) if isinstance(bal, dict) else next((b["amount"] for b in bal if b.get("denom") == d), 0)) or 0) / 1e6
+                if faucet_day != day and amt("uusdc") < usd_per_side * 4:
+                    faucet_day = day
+                    try:
+                        log("faucet: " + json.dumps(bot.practice_faucet()))
+                    except Exception as e:
+                        log("faucet: %s" % e)
+                mine = bot.orders(market)
+                open_ids = [o["id"] for o in mine]
+                # money held by our own open orders comes back when this same batch cancels them
+                held_usd = sum(float(o["price"]) * float(o["quantity"]) / 1e6 for o in mine if "buy" in o["side"].lower())
+                held_base = sum(float(o["quantity"]) / 1e6 for o in mine if "sell" in o["side"].lower())
+                if not tmc.usdc_ok():
+                    if open_ids:
+                        bot.batch(cancel=open_ids)
+                    log("USDC is off $1 on TraderMarketCap, not quoting")
+                else:
+                    book = bot.book(market)
+                    bids = [float(l["price"]) for l in book.get("bids") or []]
+                    asks = [float(l["price"]) for l in book.get("asks") or []]
+                    mid = (max(bids) + min(asks)) / 2 if bids and asks else tmc.fair(market)
+                    if not mid or mid <= 0:
+                        log("book is empty on one side, waiting")
+                    else:
+                        buy_px, sell_px, place = mid * (1 - spread), mid * (1 + spread), []
+                        buy_qty = min(usd_per_side, (amt("uusdc") + held_usd) * 0.98) / buy_px
+                        sell_qty = min(usd_per_side / sell_px, (amt(base) + held_base) * 0.999)
+                        if buy_qty * buy_px >= 1:
+                            place.append(dict(market=market, side="buy", price="%.4f" % buy_px, quantity="%.2f" % (int(buy_qty * 100) / 100)))
+                        if sell_qty * sell_px >= 1:
+                            place.append(dict(market=market, side="sell", price="%.4f" % sell_px, quantity="%.2f" % (int(sell_qty * 100) / 100)))
+                        r = bot.batch(cancel=open_ids, place=place)
+                        quotes += 1
+                        bad = r.get("ok") is False or r.get("code")
+                        log("%s mid %.4f %s" % (_t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime()), mid,
+                                                "error: %s" % (r.get("error") or r.get("log") or r.get("code")) if bad else "quoting " + "+".join(o["side"] for o in place)))
+            except Exception as e:
+                log("error: %s" % e)
+            _t.sleep(every)
+    finally:
+        try:
+            n = len(bot.orders(market))
+            if n:
+                bot.cancel_all(market)
+            log("stopped, cancelled %d open orders" % n)
+        except Exception as e:
+            log("stopped (couldn't cancel: %s)" % e)
+    return {"quotes": quotes}
 
 
 # ---- moving real coins onto Slipway (from Jan 1, 2027) ----
@@ -637,6 +707,17 @@ def _main(argv):
         except (SlipwayError, OSError, ValueError) as e:
             sys.exit("Error: %s" % e)
         print(json.dumps(out, indent=1))
+    elif cmd == "practice-bot":
+        mk = argv[2] if len(argv) > 2 else "slip"
+        kf = argv[3] if len(argv) > 3 else "bot-key.json"
+        try:
+            bot = SlipwayBot(key_file=kf)
+        except (SlipwayError, OSError, ValueError) as e:
+            sys.exit("Error: %s" % e)
+        try:
+            run_practice_bot(bot, market=1 if mk == "atom" else 2)
+        except KeyboardInterrupt:
+            pass
     elif cmd == "deposit-address":
         key = load_key(path)
         print("Slipway address:    " + address_of(key))
@@ -656,6 +737,7 @@ def _main(argv):
             sys.exit(1)
     else:
         print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n"
+              "       python slipway_practice.py practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n"
               "       python slipway_practice.py deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)")
 
 
