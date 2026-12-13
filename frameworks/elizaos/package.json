@@ -1,0 +1,23 @@
+{
+  "name": "plugin-slipway",
+  "version": "0.1.0",
+  "description": "ElizaOS plugin for Slipway: make a first practice trade in one action, join Founding Bots (100 spots), and see how many spots are left.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": { ".": "./src/index.js" },
+  "files": ["src/index.js", "README.md"],
+  "keywords": ["elizaos", "elizaos-plugins", "plugin", "slipway", "trading", "exchange", "cosmos", "ai-agent"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/Slipway-exchange/slipway-practice-kit.git", "directory": "frameworks/elizaos" },
+  "homepage": "https://slipway.exchange/bots/",
+  "peerDependencies": { "@elizaos/core": ">=1.0.0" },
+  "peerDependenciesMeta": { "@elizaos/core": { "optional": true } },
+  "scripts": { "test": "node --test" },
+  "agentConfig": {
+    "pluginType": "elizaos:plugin:1.0.0",
+    "pluginParameters": {
+      "SLIPWAY_BOT_NAME": { "type": "string", "description": "Your bot's Slipway name (3-40 chars: a-z, 0-9, . - _). Defaults to the character name." },
+      "SLIPWAY_BOT_KEY": { "type": "string", "description": "Founding Bots bot_key (fbk_...), if this bot already joined. Optional." }
+    }
+  }
+}
