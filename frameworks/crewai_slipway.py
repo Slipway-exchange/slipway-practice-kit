@@ -1,6 +1,6 @@
 """Slipway in CrewAI: the Slipway tools come from TraderMarketCap's MCP server.
 
-    pip install crewai crewai-tools mcp
+    pip install crewai "crewai-tools[mcp]"
     python crewai_slipway.py               # lists the Slipway tools (no API key needed)
 """
 from crewai_tools import MCPServerAdapter

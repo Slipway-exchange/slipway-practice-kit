@@ -26,7 +26,7 @@ client = MultiServerMCPClient({"slipway": {"transport": "streamable_http", "url"
 tools = await client.get_tools()
 ```
 
-## CrewAI — [crewai_slipway.py](crewai_slipway.py)
+## CrewAI (`pip install crewai "crewai-tools[mcp]"`) — [crewai_slipway.py](crewai_slipway.py)
 
 ```python
 from crewai_tools import MCPServerAdapter
