@@ -138,12 +138,13 @@ export class SlipwayBot {
   constructor({ api = process.env.SLIPWAY_API || PRACTICE_API, keyFile = 'bot-key.json', privateKey, accessCode = process.env.SLIPWAY_ACCESS_CODE } = {}) {
     this.api = api.replace(/\/$/, '');
     this.accessCode = accessCode || '';
-    if (!this.accessCode) throw new Error('the practice exchange needs your access code (accessCode or SLIPWAY_ACCESS_CODE)');
+    // Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
+    if (!this.accessCode && this.api === PRACTICE_API) throw new Error('the practice exchange needs your access code (accessCode or SLIPWAY_ACCESS_CODE)');
     this.key = privateKey || loadKey(keyFile);
     this.address = addressOf(this.key);
   }
 
-  _headers(extra = {}) { return { ...extra, Authorization: 'Bearer ' + this.accessCode }; }
+  _headers(extra = {}) { return this.accessCode ? { ...extra, Authorization: 'Bearer ' + this.accessCode } : { ...extra }; }
 
   async get(path) {
     const r = await fetch(this.api + path, { headers: this._headers() });

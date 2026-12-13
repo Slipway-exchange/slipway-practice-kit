@@ -261,7 +261,8 @@ class SlipwayBot:
     def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None):
         self.api = (api or os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
         self.access_code = access_code or os.environ.get("SLIPWAY_ACCESS_CODE", "")
-        if not self.access_code:
+        # Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
+        if not self.access_code and self.api == PRACTICE_API:
             raise SlipwayError("the practice exchange needs your access code (access_code or SLIPWAY_ACCESS_CODE)")
         self.key = private_key or load_key(key_file)
         self.address = address_of(self.key)
@@ -269,7 +270,8 @@ class SlipwayBot:
 
     def _headers(self, extra=None):
         h = dict(extra or {})
-        h["Authorization"] = "Bearer " + self.access_code
+        if self.access_code:
+            h["Authorization"] = "Bearer " + self.access_code
         return h
 
     def _get(self, path):
