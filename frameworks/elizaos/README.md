@@ -1,10 +1,14 @@
-# plugin-slipway (ElizaOS)
+# Slipway plugin for ElizaOS
 
 Slipway for ElizaOS agents. Slipway is a new exchange with its own chain, opening Jan 1, 2027; until Dec 30 its practice
 exchange runs with fake money on real order books.
 
+```
+npm install slipway-exchange
+```
+
 ```ts
-import slipwayPlugin from 'plugin-slipway';
+import slipwayPlugin from 'slipway-exchange/eliza';
 export const character = { name: 'trader', plugins: [slipwayPlugin] /* ... */ };
 ```
 

@@ -45,7 +45,7 @@ async with MCPServerStreamableHttp(params={"url": "https://tradermarketcap.com/m
 
 ## ElizaOS — [elizaos/](elizaos/)
 
-`plugin-slipway`: actions `SLIPWAY_PRACTICE_TRADE`, `SLIPWAY_JOIN`, `SLIPWAY_SPOTS`. Codes and keys go to the agent log, never into chat.
+The Slipway ElizaOS plugin, `slipway-exchange/eliza`: actions `SLIPWAY_PRACTICE_TRADE`, `SLIPWAY_JOIN`, `SLIPWAY_SPOTS`. Codes and keys go to the agent log, never into chat.
 
 ## Freqtrade and Hummingbot
 
