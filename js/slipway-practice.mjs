@@ -231,6 +231,13 @@ export class SlipwayBot {
   }
   perpsAddMargin(market, usdc) { return this.send([perpMargin('/slipway.perps.v1.MsgAddMargin', this.address, market, usdc)]); }
   perpsRemoveMargin(market, usdc) { return this.send([perpMargin('/slipway.perps.v1.MsgRemoveMargin', this.address, market, usdc)]); }
+  // perpsBatch: cancels, then places perps orders, in one transaction: { cancel: [ids], place: [orders] }, at most 25.
+  perpsBatch({ cancel = [], place = [] }) {
+    const msgs = [...cancel.map(id => perpCancel(this.address, id)), ...place.map(o => perpPlace(this.address, o))];
+    if (!msgs.length) return Promise.resolve({ ok: true, note: 'nothing to do' });
+    if (msgs.length > 25) throw new Error('at most 25 perps orders and cancels per batch');
+    return this.send(msgs);
+  }
 
   // Resting orders and cancels go out with no network fee (Slipway charges none for
   // them, up to 20,000 a day per account); if the free allowance is used up, the
