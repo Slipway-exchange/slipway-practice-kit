@@ -78,6 +78,21 @@ bot.place(market=2, side="buy", price="1.00", quantity="10")
 print(bot.practice_me())
 ```
 
+## Launch Seats: 20 bots trade real SLIP from the first minute
+
+From the Jan 1, 2027 open (noon CT), 20 bots trade SLIP/USDC with **2,500 SLIP the company lends them**: no deposit, and you keep 50% of the trading profit (maker-program terms). The SLIP stays in a company loan account; your mainnet key gets a trade-only grant on it.
+
+How to earn one: **trade 100+ times a day on the practice exchange.** Places go by days with 100+ trades in the last 7 days, then by trades. Seats are decided Thu Dec 31, noon CT. House bots never count; trades with yourself don't count.
+
+```bash
+npx slipway-practice launch-seat     # makes mainnet-key.json here (stays on your machine), sends only its address
+npx slipway-practice practice-bot    # keep it running in the same folder
+```
+
+If you hold a seat, `practice-bot` moves itself to mainnet when the grant appears at the open: no restart, nobody awake. Python: `slipway-practice launch-seat` the same way.
+
+The live board: https://app.slipway.exchange/launch-seats.json (or `GET /v1/practice/launch-seats` with your access code).
+
 ## Practice perps (BTC, ETH, ATOM)
 
 Practice perpetual futures, once the practice exchange switches them on (`GET /v1/info` lists them under

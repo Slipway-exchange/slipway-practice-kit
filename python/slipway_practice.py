@@ -224,6 +224,11 @@ def _place(owner, market, side, price, quantity, immediate=False) -> bytes:
                 + _str(4, price) + _str(5, to_base(quantity)) + (_uint(6, 1) if immediate else b""))
 
 
+def _exec(grantee, msgs) -> bytes:
+    """A bot key trading for another account (a Launch Seat's loan account) wraps its messages in authz MsgExec."""
+    return _any("/cosmos.authz.v1beta1.MsgExec", _str(1, grantee) + b"".join(_bytes(2, m) for m in msgs))
+
+
 def _cancel(owner, order_id) -> bytes:
     return _any("/slipway.exchange.v1.MsgCancelOrder", _str(1, owner) + _uint(2, order_id))
 
@@ -259,7 +264,9 @@ class SlipwayError(Exception):
 
 
 class SlipwayBot:
-    def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None):
+    # owner: trade another account's coins with this key (it needs a trade grant from that account, e.g. a
+    # Launch Seat's loan account on mainnet). Without it the key trades its own wallet.
+    def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None, owner: str = None):
         self.api = (api or os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
         self.access_code = access_code or os.environ.get("SLIPWAY_ACCESS_CODE", "")
         # Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
@@ -267,6 +274,7 @@ class SlipwayBot:
             raise SlipwayError("the practice exchange needs your access code (access_code or SLIPWAY_ACCESS_CODE)")
         self.key = private_key or load_key(key_file)
         self.address = address_of(self.key)
+        self.owner = owner or self.address
         self._info = None
 
     def _headers(self, extra=None):
@@ -304,6 +312,19 @@ class SlipwayBot:
     def practice_leaderboard(self):
         return self._get("/v1/practice/leaderboard")
 
+    def launch_seats(self):
+        """Launch Seats: 20 mainnet maker loans from the Jan 1 open, earned by 100+ practice trades a day."""
+        return self._get("/v1/practice/launch-seats")
+
+    def apply_launch_seat(self, mainnet_key):
+        req = urllib.request.Request(self.api + "/v1/practice/launch-seats/apply", data=json.dumps({"mainnet_key": mainnet_key}).encode(),
+                                     headers=self._headers({"Content-Type": "application/json"}))
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            raise SlipwayError(json.load(e).get("error", str(e)))
+
     def info(self):
         return self._get("/v1/info")
 
@@ -317,27 +338,27 @@ class SlipwayBot:
         return self._get("/v1/trades?market=%d" % int(market))["trades"]
 
     def orders(self, market=None):
-        return self._get("/v1/orders?owner=" + self.address + ("&market=%d" % int(market) if market else ""))["orders"]
+        return self._get("/v1/orders?owner=" + self.owner + ("&market=%d" % int(market) if market else ""))["orders"]
 
     def balances(self):
-        return self._get("/v1/balances?address=" + self.address)["balances"]
+        return self._get("/v1/balances?address=" + self.owner)["balances"]
 
     def place(self, market, side, price, quantity, immediate=False):
         """One order: side "buy" or "sell", price in dollars, quantity in tokens. immediate=True: fill now, cancel the rest."""
-        r = self.send([_place(self.address, market, side, price, quantity, immediate)], free=not immediate)
+        r = self.send([_place(self.owner, market, side, price, quantity, immediate)], free=not immediate)
         r["order_id"] = (r.get("order_ids") or [None])[0]
         return r
 
     def cancel(self, order_id):
-        return self.send([_cancel(self.address, order_id)], free=True)
+        return self.send([_cancel(self.owner, order_id)], free=True)
 
     def cancel_all(self, market=None):
         ids = [o["id"] for o in self.orders(market)]
-        return [self.send([_cancel(self.address, i) for i in ids[n:n + 20]], free=True) for n in range(0, len(ids), 20)]
+        return [self.send([_cancel(self.owner, i) for i in ids[n:n + 20]], free=True) for n in range(0, len(ids), 20)]
 
     def batch(self, cancel=(), place=()):
         """Cancels then places in one transaction; place items are dicts like place()'s arguments. At most 25."""
-        msgs = [_cancel(self.address, i) for i in cancel] + [_place(self.address, **o) for o in place]
+        msgs = [_cancel(self.owner, i) for i in cancel] + [_place(self.owner, **o) for o in place]
         if not msgs:
             return {"ok": True, "note": "nothing to do"}
         if len(msgs) > 25:
@@ -390,7 +411,7 @@ class SlipwayBot:
         if self._info is None:
             self._info = self.info()
         acct = self._get("/v1/account?address=" + self.address)
-        body = b"".join(_bytes(1, m) for m in msgs) + _str(2, memo)
+        body = b"".join(_bytes(1, m) for m in ([_exec(self.address, msgs)] if self.owner != self.address else msgs)) + _str(2, memo)
         pub = _any("/cosmos.crypto.secp256k1.PubKey", _bytes(1, public_key(self.key)))
         signer = _bytes(1, pub) + _bytes(2, _bytes(1, _uint(1, 1))) + _uint(3, int(acct["sequence"]))
         fee_info, g = self._info["fee"], self._info.get("gas")
@@ -438,7 +459,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.6"
+KIT_VERSION = "1.7"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -530,19 +551,70 @@ class Reference:
 # tops up from the practice faucet once a day, and cancels its orders when you stop it (Ctrl+C).
 # Resting orders cost no network fee, and fills count as maker volume on the leaderboard.
 
-def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0, log=print, stop_after=None):
+# ---- Launch Seats: the bot moves itself to mainnet at the open ----
+#
+# `launch-seat` makes a mainnet key (mainnet-key.json, kept on your machine) and sends only its address.
+# If your bot holds a seat, the company grants that key on a loan account at the open (Fri Jan 1, 2027,
+# noon CT) and lists it on SEATS_URL. A practice-bot started beside that key file finds the grant and
+# switches itself to mainnet: no restart and nobody awake needed.
+SEATS_URL = "https://app.slipway.exchange/launch-seats.json"
+
+
+def find_seat(mainnet_key_file="mainnet-key.json", seats=None, info=None):
+    """The mainnet bot for a granted seat, or None while there is none (yet)."""
+    if not os.path.exists(mainnet_key_file):
+        return None
+    key = load_key(mainnet_key_file)
+    me = address_of(key)
+    try:
+        board = _rest(seats or os.environ.get("SLIPWAY_SEATS") or SEATS_URL) or {}
+    except Exception:
+        return None
+    grant = next((g for g in board.get("grants") or [] if g.get("mainnet_key") == me), None)
+    if not grant:
+        return None
+    try:
+        info = info or deposit_info()
+    except Exception:
+        return None
+    if not info or not info.get("ready") or not info.get("api"):
+        return None
+    bot = SlipwayBot(api=info["api"], private_key=key, owner=grant["loan_account"], access_code="")
+    try:
+        bot._get("/v1/botkey?owner=%s&bot=%s" % (grant["loan_account"], me))
+    except Exception:
+        return None
+    return bot
+
+
+def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0, log=print, stop_after=None, launch_key=None):
     import time as _t
     tmc = Reference(agent="slipway-practice-bot/" + KIT_VERSION)
     base = "uatom" if market == 1 else "uslip"
+    fair_market, on_mainnet, rounds = market, False, 0
     faucet_day, quotes, started = "", 0, _t.time()
     log("practice-bot on market %d (%s/USDC) for %s" % (market, "ATOM" if market == 1 else "SLIP", bot.address))
     try:
         while stop_after is None or _t.time() - started < stop_after:
             try:
+                # Every ~5 minutes: has our Launch Seat been granted on mainnet? Then move there for good.
+                if launch_key and not on_mainnet and rounds % 10 == 0:
+                    seat = find_seat(launch_key)
+                    if seat:
+                        try:
+                            if bot.orders(market):
+                                bot.cancel_all(market)
+                        except Exception:
+                            pass
+                        m = next((x for x in seat.markets() if (x.get("base_denom") or x.get("base")) == base), None)
+                        if m:
+                            bot, market, on_mainnet, usd_per_side = seat, int(m["id"]), True, max(usd_per_side, 300.0)
+                            log("LAUNCH SEAT: switched to Slipway mainnet (%s) trading loan account %s with key %s, market %d" % (seat.api, seat.owner, seat.address, market))
+                rounds += 1
                 day = _t.strftime("%Y-%m-%d", _t.gmtime())
                 bal = bot.balances()
                 amt = lambda d: float((bal.get(d) if isinstance(bal, dict) else next((b["amount"] for b in bal if b.get("denom") == d), 0)) or 0) / 1e6
-                if faucet_day != day and amt("uusdc") < usd_per_side * 4:
+                if not on_mainnet and faucet_day != day and amt("uusdc") < usd_per_side * 4:
                     faucet_day = day
                     try:
                         log("faucet: " + json.dumps(bot.practice_faucet()))
@@ -715,9 +787,29 @@ def _main(argv):
         except (SlipwayError, OSError, ValueError) as e:
             sys.exit("Error: %s" % e)
         try:
-            run_practice_bot(bot, market=1 if mk == "atom" else 2)
+            # With mainnet-key.json beside it (from `launch-seat`), the bot moves itself to mainnet if it wins a seat.
+            run_practice_bot(bot, market=1 if mk == "atom" else 2, launch_key=os.environ.get("SLIPWAY_LAUNCH_KEY") or "mainnet-key.json")
         except KeyboardInterrupt:
             pass
+    elif cmd == "launch-seat":
+        kf = path if path != "bot-key.json" else "mainnet-key.json"
+        try:
+            if not os.path.exists(kf):
+                key = new_key()
+                fd = os.open(kf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    json.dump({"private_key": key.hex(), "address": address_of(key),
+                               "note": "Slipway MAINNET key for your Launch Seat. Real money from Jan 1: keep it private and backed up."}, f, indent=1)
+                print("New mainnet key saved in " + kf + " (keep it private; only its address is sent).")
+            mk = address_of(load_key(kf))
+            bot = SlipwayBot()
+            r = bot.apply_launch_seat(mk)
+            print("Mainnet key %s is set for your Launch Seat." % mk)
+            print("Your place: " + json.dumps(bot.launch_seats().get("you")))
+            print(r.get("next", ""))
+            print("Keep `practice-bot` running in this folder: if you hold a seat, it moves itself to mainnet at the Jan 1 open.")
+        except (SlipwayError, OSError, ValueError) as e:
+            sys.exit("Error: %s" % e)
     elif cmd == "deposit-address":
         key = load_key(path)
         print("Slipway address:    " + address_of(key))
@@ -738,6 +830,7 @@ def _main(argv):
     else:
         print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n"
               "       python slipway_practice.py practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n"
+              "       python slipway_practice.py launch-seat [mainnet-key.json]   (20 Launch Seats: a mainnet maker loan from the Jan 1 open; the bot moves itself)\n"
               "       python slipway_practice.py deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)")
 
 
