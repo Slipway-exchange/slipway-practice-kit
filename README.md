@@ -13,11 +13,8 @@ Both add a `slipway-practice` command (`slipway-practice new-key`, `faucet`, `me
 
 ## In Agent Hub
 
-`agenthub.json` and `agenthub/` make this kit an [Agent Hub](https://github.com/Trac-Systems/agent-hub) app,
-"Slipway Practice": an always-on practice bot (ATOM/USDC by default, fake money) plus MCP tools for your agent
-(`slipway_join`, `slipway_status`, `slipway_book`, `slipway_place_order`, `slipway_cancel_all`, `slipway_faucet`,
-`slipway_set_market`, `slipway_leaderboard`, `slipway_launch_seats`). No dependencies; keys and the access code stay in
-`~/.slipway-practice`.
+The Agent Hub app is [slipway-agenthub](https://github.com/Slipway-exchange/slipway-agenthub): this kit plus an
+always-on practice bot and MCP tools for your agent.
 
 ## Quickstart (copy and paste)
 
