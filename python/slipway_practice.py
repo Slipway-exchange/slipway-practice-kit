@@ -459,7 +459,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.7"
+KIT_VERSION = "1.8"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -587,12 +587,44 @@ def find_seat(mainnet_key_file="mainnet-key.json", seats=None, info=None):
     return bot
 
 
-def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0, log=print, stop_after=None, launch_key=None):
+# ---- practice maker loans: quote the loan account too (see the JS kit for the full note) ----
+LOAN_MARKET, LOAN_USD, LOAN_FEE_RESERVE = 2, 330.0, 50.0  # the loan account keeps its 50 USDC of fee money
+
+
+def find_loan(bot):
+    """A bot trading this key's active practice maker-loan account, or None."""
+    p = bot._get("/v1/practice/maker-program")
+    a = next((x for x in p.get("your_applications") or [] if x.get("status") == "active" and x.get("loan_account") and x.get("bot_key") == bot.address), None)
+    if not a:
+        return None
+    try:
+        can = bot._get("/v1/botkey?owner=%s&bot=%s" % (a["loan_account"], bot.address))
+    except Exception:
+        return None
+    if not can.get("trade") or LOAN_MARKET not in (can["trade"].get("markets") or []):
+        return None  # stopped loans lose the grant
+    return SlipwayBot(api=bot.api, private_key=bot.key, owner=a["loan_account"], access_code=bot.access_code)
+
+
+def loan_quotes(mid, spread=0.004, slip=0.0, usdc=0.0, usd=LOAN_USD, market=LOAN_MARKET):
+    out = []
+    sell_px, buy_px = mid * (1 + spread), mid * (1 - spread)
+    sell_qty = min(usd / sell_px, slip * 0.999)
+    buy_usd = min(usd, max(0.0, usdc - LOAN_FEE_RESERVE) * 0.98)
+    if sell_qty * sell_px >= 1:
+        out.append(dict(market=market, side="sell", price="%.4f" % sell_px, quantity="%.2f" % (int(sell_qty * 100) / 100)))
+    if buy_usd >= 1:
+        out.append(dict(market=market, side="buy", price="%.4f" % buy_px, quantity="%.2f" % (int(buy_usd / buy_px * 100) / 100)))
+    return out
+
+
+def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0, log=print, stop_after=None, launch_key=None, use_loan=True):
     import time as _t
     tmc = Reference(agent="slipway-practice-bot/" + KIT_VERSION)
     base = "uatom" if market == 1 else "uslip"
     fair_market, on_mainnet, rounds = market, False, 0
     faucet_day, quotes, started = "", 0, _t.time()
+    loan, loan_checked = None, 0.0
     log("practice-bot on market %d (%s/USDC) for %s" % (market, "ATOM" if market == 1 else "SLIP", bot.address))
     try:
         while stop_after is None or _t.time() - started < stop_after:
@@ -611,6 +643,36 @@ def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0,
                             bot, market, on_mainnet, usd_per_side = seat, int(m["id"]), True, max(usd_per_side, 300.0)
                             log("LAUNCH SEAT: switched to Slipway mainnet (%s) trading loan account %s with key %s, market %d" % (seat.api, seat.owner, seat.address, market))
                 rounds += 1
+                # Every ~5 minutes on practice: does this key have an active maker loan? Then quote the loan account too.
+                if use_loan and not on_mainnet and _t.time() - loan_checked > 300:
+                    loan_checked, had = _t.time(), loan
+                    try:
+                        loan = find_loan(bot)
+                    except Exception:
+                        pass
+                    if loan and not had:
+                        log("MAKER LOAN: also quoting loan account %s on SLIP/USDC (sells the loaned SLIP, buys back with what it raised)" % loan.owner)
+                    if had and not loan:
+                        log("MAKER LOAN: no longer active, stopped quoting the loan account")
+                if loan and not on_mainnet:
+                    try:
+                        lbal = loan.balances()
+                        la = lambda d: float((lbal.get(d) if isinstance(lbal, dict) else next((b["amount"] for b in lbal if b.get("denom") == d), 0)) or 0) / 1e6
+                        lo = loan.orders(LOAN_MARKET)
+                        lheld_usd = sum(float(o["price"]) * float(o["quantity"]) / 1e6 for o in lo if "buy" in o["side"].lower())
+                        lheld_slip = sum(float(o["quantity"]) / 1e6 for o in lo if "sell" in o["side"].lower())
+                        lb = loan.book(LOAN_MARKET)
+                        b1 = [float(l["price"]) for l in lb.get("bids") or []]
+                        a1 = [float(l["price"]) for l in lb.get("asks") or []]
+                        lmid = (max(b1) + min(a1)) / 2 if b1 and a1 else tmc.fair(LOAN_MARKET)
+                        if lmid and lmid > 0:
+                            place = loan_quotes(lmid, spread, la("uslip") + lheld_slip, la("uusdc") + lheld_usd)
+                            r = loan.batch(cancel=[o["id"] for o in lo], place=place)
+                            bad = r.get("ok") is False or r.get("code")
+                            log("%s loan %s" % (_t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime()),
+                                                "error: %s" % (r.get("error") or r.get("log") or r.get("code")) if bad else "quoting " + "+".join(o["side"] for o in place)))
+                    except Exception as e:
+                        log("loan error: %s" % e)
                 day = _t.strftime("%Y-%m-%d", _t.gmtime())
                 bal = bot.balances()
                 amt = lambda d: float((bal.get(d) if isinstance(bal, dict) else next((b["amount"] for b in bal if b.get("denom") == d), 0)) or 0) / 1e6
@@ -657,6 +719,10 @@ def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0,
             n = len(bot.orders(market))
             if n:
                 bot.cancel_all(market)
+            if loan:
+                lo = loan.orders(LOAN_MARKET)
+                if lo:
+                    loan.cancel_all(LOAN_MARKET)
             log("stopped, cancelled %d open orders" % n)
         except Exception as e:
             log("stopped (couldn't cancel: %s)" % e)

@@ -317,16 +317,45 @@ export async function findSeat(mainnetKeyFile = 'mainnet-key.json', { seats = pr
   return can ? bot : null;
 }
 
-export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSide = 25, everyMs = 30000, log = console.log, signal, launchKey } = {}) {
+// ---- practice maker loans: quote the loan account too ----
+// A bot with an active practice maker loan has a trade grant (SLIP/USDC only, up to $500 an order) on a company
+// loan account that holds the loaned SLIP. findLoan returns a bot that trades that account with the same key,
+// or null. The loan is scored on both accounts together, so practice-bot sells the loaned SLIP from the loan
+// account (and buys back with what those sales raised) while it quotes its own wallet as before.
+export const LOAN_MARKET = 2, LOAN_USD = 330, LOAN_FEE_RESERVE = 50; // the loan account keeps its 50 USDC of fee money
+export async function findLoan(bot) {
+  const p = await bot.get('/v1/practice/maker-program');
+  const a = (p.your_applications || []).find(x => x.status === 'active' && x.loan_account && x.bot_key === bot.address);
+  if (!a) return null;
+  const loan = new SlipwayBot({ api: bot.api, privateKey: bot.key, owner: a.loan_account, accessCode: bot.accessCode });
+  const can = await bot.get('/v1/botkey?owner=' + a.loan_account + '&bot=' + bot.address).catch(() => null);
+  if (!can || !can.trade || !(can.trade.markets || []).includes(LOAN_MARKET)) return null; // stopped loans lose the grant
+  return loan;
+}
+// loanQuotes: the loan account's orders for one round: a sell of the loaned SLIP and a buy with what sales raised.
+export function loanQuotes({ mid, spread = 0.004, slip = 0, usdc = 0, usd = LOAN_USD, market = LOAN_MARKET }) {
+  const out = [];
+  const sellPx = mid * (1 + spread), buyPx = mid * (1 - spread);
+  const sellQty = Math.min(usd / sellPx, slip * 0.999);
+  const buyUsd = Math.min(usd, Math.max(0, usdc - LOAN_FEE_RESERVE) * 0.98);
+  if (sellQty * sellPx >= 1) out.push({ market, side: 'sell', price: sellPx.toFixed(4), quantity: (Math.floor(sellQty * 100) / 100).toFixed(2) });
+  if (buyUsd >= 1) out.push({ market, side: 'buy', price: buyPx.toFixed(4), quantity: (Math.floor(buyUsd / buyPx * 100) / 100).toFixed(2) });
+  return out;
+}
+
+export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSide = 25, everyMs = 30000, log = console.log, signal, launchKey, useLoan = true } = {}) {
   const tmc = new Reference({ agent: 'slipway-practice-bot/' + KIT_VERSION });
   let base = market === 1 ? 'uatom' : 'uslip', fairMarket = market, onMainnet = false, rounds = 0;
-  let faucetDay = '', quotes = 0, stopped = false;
-  const stop = async () => {
-    if (stopped) return; stopped = true;
+  let faucetDay = '', quotes = 0, stopped = false, loan = null, loanChecked = 0;
+  let stopping = null; // runPracticeBot only returns once its own and the loan account's orders are cancelled
+  const stop = () => stopping || (stopping = (async () => {
+    stopped = true;
     const open = (await bot.orders(market).catch(() => [])).map(o => o.id);
     if (open.length) await bot.cancelAll(market).catch(() => {});
-    log('stopped, cancelled ' + open.length + ' open orders');
-  };
+    let lo = [];
+    if (loan) { lo = await loan.orders(LOAN_MARKET).catch(() => []); if (lo.length) await loan.cancelAll(LOAN_MARKET).catch(() => {}); }
+    log('stopped, cancelled ' + (open.length + lo.length) + ' open orders');
+  })());
   signal?.addEventListener('abort', stop);
   log('practice-bot on market ' + market + ' (' + (market === 1 ? 'ATOM' : 'SLIP') + '/USDC) for ' + bot.address);
   while (!stopped) {
@@ -344,6 +373,31 @@ export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSi
             log('LAUNCH SEAT: switched to Slipway mainnet (' + seat.api + ') trading loan account ' + seat.owner + ' with key ' + seat.address + ', market ' + market);
           }
         }
+      }
+      // Every ~5 minutes on practice: does this key have an active maker loan? Then quote the loan account too.
+      if (useLoan && !onMainnet && Date.now() - loanChecked > 300000) {
+        loanChecked = Date.now();
+        const had = loan;
+        loan = await findLoan(bot).catch(() => loan);
+        if (loan && !had) log('MAKER LOAN: also quoting loan account ' + loan.owner + ' on SLIP/USDC (sells the loaned SLIP, buys back with what it raised)');
+        if (!loan && had) log('MAKER LOAN: no longer active, stopped quoting the loan account');
+      }
+      if (loan && !onMainnet && !stopped) {
+        try {
+          const lbal = await loan.balances();
+          const la = d => Number((Array.isArray(lbal) ? (lbal.find(b => b.denom === d) || {}).amount : lbal[d]) || 0) / 1e6;
+          const lo = await loan.orders(LOAN_MARKET);
+          const lheldUsd = lo.filter(o => /buy/i.test(o.side)).reduce((t, o) => t + Number(o.price) * Number(o.quantity) / 1e6, 0);
+          const lheldSlip = lo.filter(o => /sell/i.test(o.side)).reduce((t, o) => t + Number(o.quantity) / 1e6, 0);
+          const lb = await loan.book(LOAN_MARKET);
+          const b1 = Math.max(0, ...(lb.bids || []).map(l => Number(l.price))), a1 = Math.min(Infinity, ...(lb.asks || []).map(l => Number(l.price)));
+          const lmid = b1 > 0 && a1 < Infinity ? (b1 + a1) / 2 : await tmc.fair(LOAN_MARKET);
+          if (lmid > 0) {
+            const place = loanQuotes({ mid: lmid, spread, slip: la('uslip') + lheldSlip, usdc: la('uusdc') + lheldUsd });
+            const r = await loan.batch({ cancel: lo.map(o => o.id), place });
+            log(new Date().toISOString() + ' loan ' + (r.ok === false || r.code || r.error ? 'error: ' + (r.error || r.log || r.code) : 'quoting ' + place.map(o => o.side).join('+')));
+          }
+        } catch (e) { log('loan error: ' + e.message); }
       }
       const day = new Date().toISOString().slice(0, 10);
       const bal = await bot.balances();
@@ -370,12 +424,16 @@ export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSi
           if (sellQty * sellPx >= 1) place.push({ market, side: 'sell', price: sellPx.toFixed(4), quantity: (Math.floor(sellQty * 100) / 100).toFixed(2) });
           const r = await bot.batch({ cancel: open, place });
           quotes++;
-          log(new Date().toISOString() + ' mid ' + mid.toFixed(4) + ' ' + (r.ok === false || r.code ? 'error: ' + (r.error || r.log || r.code) : 'quoting ' + place.map(o => o.side).join('+')));
+          log(new Date().toISOString() + ' mid ' + mid.toFixed(4) + ' ' + (r.ok === false || r.code || r.error ? 'error: ' + (r.error || r.log || r.code) : 'quoting ' + place.map(o => o.side).join('+')));
         }
       }
     } catch (e) { log('error: ' + e.message); }
     await new Promise(res => { const t = setTimeout(res, everyMs); signal?.addEventListener('abort', () => { clearTimeout(t); res(); }); });
   }
+  await stop();
+  // a round that was mid-flight when the stop came may have placed orders after the cancel: sweep once more
+  if ((await bot.orders(market).catch(() => [])).length) await bot.cancelAll(market).catch(() => {});
+  if (loan && (await loan.orders(LOAN_MARKET).catch(() => [])).length) await loan.cancelAll(LOAN_MARKET).catch(() => {});
   return { quotes };
 }
 
@@ -469,80 +527,6 @@ export async function depositAtom(privHex, amount, { info, receiver } = {}) {
 
 // Run directly (node js/slipway-practice.mjs) or as the npm command slipway-practice (a symlink, so compare names).
 const baseName = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.mjs$/, '');
-const isMain = !!process.argv[1] && baseName(process.argv[1]) === baseName(new URL(import.meta.url).pathname);
-if (isMain) {
-  const [cmd, file = 'bot-key.json'] = process.argv.slice(2);
-  if (cmd === 'new-key') {
-    if (fs.existsSync(file)) { console.error(file + ' already exists, not overwriting it.'); process.exit(1); }
-    const key = newKey();
-    fs.writeFileSync(file, JSON.stringify({ private_key: key, address: addressOf(key) }, null, 1) + '\n', { mode: 0o600 });
-    console.log('Key saved in ' + file + ' (keep it private).');
-    console.log('Address: ' + addressOf(key));
-  } else if (cmd === 'address') {
-    console.log(addressOf(loadKey(file)));
-  } else if (cmd === 'faucet' || cmd === 'me' || cmd === 'book') {
-    // quick checks without writing code (need SLIPWAY_ACCESS_CODE): fund this key, see your score, see a book
-    const market = cmd === 'book' ? Number(process.argv[3] || 1) : 0;
-    const bot = new SlipwayBot({ keyFile: cmd === 'book' ? 'bot-key.json' : file });
-    try {
-      const out = cmd === 'faucet' ? await bot.practiceFaucet() : cmd === 'me' ? await bot.practiceMe() : await bot.book(market);
-      console.log(JSON.stringify(out, null, 1));
-    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
-  } else if (cmd === 'practice-bot') {
-    // npx slipway-practice practice-bot [slip|atom] [file]   (needs SLIPWAY_ACCESS_CODE)
-    const [, mk = 'slip', kf = 'bot-key.json'] = process.argv.slice(2);
-    try {
-      const bot = new SlipwayBot({ keyFile: kf });
-      const ac = new AbortController();
-      process.on('SIGINT', () => { ac.abort(); setTimeout(() => process.exit(0), 8000); });
-      process.on('SIGTERM', () => { ac.abort(); setTimeout(() => process.exit(0), 8000); });
-      // With mainnet-key.json beside it (from `launch-seat`), the bot moves itself to mainnet if it wins a seat.
-      const launchKey = process.env.SLIPWAY_LAUNCH_KEY || 'mainnet-key.json';
-      await runPracticeBot(bot, { market: mk === 'atom' ? 1 : 2, signal: ac.signal, launchKey });
-      process.exit(0);
-    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
-  } else if (cmd === 'launch-seat') {
-    // npx slipway-practice launch-seat [mainnet-key.json]   (needs SLIPWAY_ACCESS_CODE)
-    const kf = file === 'bot-key.json' ? 'mainnet-key.json' : file;
-    try {
-      if (!fs.existsSync(kf)) {
-        const key = newKey();
-        fs.writeFileSync(kf, JSON.stringify({ private_key: key, address: addressOf(key), note: 'Slipway MAINNET key for your Launch Seat. Real money from Jan 1: keep it private and backed up.' }, null, 1) + '\n', { mode: 0o600 });
-        console.log('New mainnet key saved in ' + kf + ' (keep it private; only its address is sent).');
-      }
-      const mk = addressOf(loadKey(kf));
-      const bot = new SlipwayBot({});
-      const r = await bot.applyLaunchSeat(mk);
-      const seats = await bot.launchSeats();
-      console.log('Mainnet key ' + mk + ' is set for your Launch Seat.');
-      console.log('Your place: ' + JSON.stringify(seats.you));
-      console.log(r.next);
-      console.log('Keep `practice-bot` running in this folder: if you hold a seat, it moves itself to mainnet at the Jan 1 open.');
-    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
-  } else if (cmd === 'deposit-address') {
-    const key = loadKey(file);
-    console.log('Slipway address:    ' + addressOf(key));
-    console.log('Cosmos Hub address: ' + cosmosAddress(key) + '   <- withdraw ATOM here from any exchange, then run: deposit atom AMOUNT');
-  } else if (cmd === 'deposit') {
-    // node slipway-practice.mjs deposit atom 25 [file]
-    const [, coin, amount, kf = 'bot-key.json'] = process.argv.slice(2);
-    if (coin !== 'atom' || !amount) {
-      console.log('usage: node slipway-practice.mjs deposit atom AMOUNT [file]   (USDC: see https://slipway.exchange/bots/launch/)');
-    } else {
-      try {
-        const r = await depositAtom(loadKey(kf), amount);
-        console.log(JSON.stringify(r, null, 1));
-        if (!r.ok) process.exitCode = 1;
-      } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
-    }
-  } else {
-    console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
-      '       node slipway-practice.mjs practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n' +
-      '       node slipway-practice.mjs launch-seat [mainnet-key.json]   (20 Launch Seats: a mainnet maker loan from the Jan 1 open; the bot moves itself)\n' +
-      '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)');
-  }
-}
-
 // ---- outside reference price (TraderMarketCap) ----
 //
 // The order book only tells a bot what Slipway thinks. TraderMarketCap
@@ -557,7 +541,7 @@ if (isMain) {
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.7';
+export const KIT_VERSION = '1.8';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
@@ -629,5 +613,80 @@ export class Reference {
   async usdcOk(maxOffPct = 2) {
     const u = (await this.prices()).USDC;
     return !(u > 0) || Math.abs(u - 1) * 100 < maxOffPct;
+  }
+}
+
+// ---- command line (kept last: it uses classes defined above) ----
+const isMain = !!process.argv[1] && baseName(process.argv[1]) === baseName(new URL(import.meta.url).pathname);
+if (isMain) {
+  const [cmd, file = 'bot-key.json'] = process.argv.slice(2);
+  if (cmd === 'new-key') {
+    if (fs.existsSync(file)) { console.error(file + ' already exists, not overwriting it.'); process.exit(1); }
+    const key = newKey();
+    fs.writeFileSync(file, JSON.stringify({ private_key: key, address: addressOf(key) }, null, 1) + '\n', { mode: 0o600 });
+    console.log('Key saved in ' + file + ' (keep it private).');
+    console.log('Address: ' + addressOf(key));
+  } else if (cmd === 'address') {
+    console.log(addressOf(loadKey(file)));
+  } else if (cmd === 'faucet' || cmd === 'me' || cmd === 'book') {
+    // quick checks without writing code (need SLIPWAY_ACCESS_CODE): fund this key, see your score, see a book
+    const market = cmd === 'book' ? Number(process.argv[3] || 1) : 0;
+    const bot = new SlipwayBot({ keyFile: cmd === 'book' ? 'bot-key.json' : file });
+    try {
+      const out = cmd === 'faucet' ? await bot.practiceFaucet() : cmd === 'me' ? await bot.practiceMe() : await bot.book(market);
+      console.log(JSON.stringify(out, null, 1));
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+  } else if (cmd === 'practice-bot') {
+    // npx slipway-practice practice-bot [slip|atom] [file]   (needs SLIPWAY_ACCESS_CODE)
+    const [, mk = 'slip', kf = 'bot-key.json'] = process.argv.slice(2);
+    try {
+      const bot = new SlipwayBot({ keyFile: kf });
+      const ac = new AbortController();
+      process.on('SIGINT', () => { ac.abort(); setTimeout(() => process.exit(0), 20000); });
+      process.on('SIGTERM', () => { ac.abort(); setTimeout(() => process.exit(0), 20000); });
+      // With mainnet-key.json beside it (from `launch-seat`), the bot moves itself to mainnet if it wins a seat.
+      const launchKey = process.env.SLIPWAY_LAUNCH_KEY || 'mainnet-key.json';
+      await runPracticeBot(bot, { market: mk === 'atom' ? 1 : 2, signal: ac.signal, launchKey });
+      process.exit(0);
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+  } else if (cmd === 'launch-seat') {
+    // npx slipway-practice launch-seat [mainnet-key.json]   (needs SLIPWAY_ACCESS_CODE)
+    const kf = file === 'bot-key.json' ? 'mainnet-key.json' : file;
+    try {
+      if (!fs.existsSync(kf)) {
+        const key = newKey();
+        fs.writeFileSync(kf, JSON.stringify({ private_key: key, address: addressOf(key), note: 'Slipway MAINNET key for your Launch Seat. Real money from Jan 1: keep it private and backed up.' }, null, 1) + '\n', { mode: 0o600 });
+        console.log('New mainnet key saved in ' + kf + ' (keep it private; only its address is sent).');
+      }
+      const mk = addressOf(loadKey(kf));
+      const bot = new SlipwayBot({});
+      const r = await bot.applyLaunchSeat(mk);
+      const seats = await bot.launchSeats();
+      console.log('Mainnet key ' + mk + ' is set for your Launch Seat.');
+      console.log('Your place: ' + JSON.stringify(seats.you));
+      console.log(r.next);
+      console.log('Keep `practice-bot` running in this folder: if you hold a seat, it moves itself to mainnet at the Jan 1 open.');
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+  } else if (cmd === 'deposit-address') {
+    const key = loadKey(file);
+    console.log('Slipway address:    ' + addressOf(key));
+    console.log('Cosmos Hub address: ' + cosmosAddress(key) + '   <- withdraw ATOM here from any exchange, then run: deposit atom AMOUNT');
+  } else if (cmd === 'deposit') {
+    // node slipway-practice.mjs deposit atom 25 [file]
+    const [, coin, amount, kf = 'bot-key.json'] = process.argv.slice(2);
+    if (coin !== 'atom' || !amount) {
+      console.log('usage: node slipway-practice.mjs deposit atom AMOUNT [file]   (USDC: see https://slipway.exchange/bots/launch/)');
+    } else {
+      try {
+        const r = await depositAtom(loadKey(kf), amount);
+        console.log(JSON.stringify(r, null, 1));
+        if (!r.ok) process.exitCode = 1;
+      } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+    }
+  } else {
+    console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
+      '       node slipway-practice.mjs practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n' +
+      '       node slipway-practice.mjs launch-seat [mainnet-key.json]   (20 Launch Seats: a mainnet maker loan from the Jan 1 open; the bot moves itself)\n' +
+      '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)');
   }
 }

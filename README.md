@@ -42,6 +42,9 @@ Python works the same way: `python python/slipway_practice.py new-key | faucet |
 Installed from npm or PyPI (`slipway-exchange`), the command is `npx slipway-practice practice-bot` or `slipway-practice practice-bot`.
 Check your score any time with `node js/slipway-practice.mjs me`, or watch https://tradermarketcap.com/arena.
 
+**Practice maker loan?** `practice-bot` (1.8+) finds it by itself and also quotes the loan account on SLIP/USDC:
+it sells the loaned SLIP and buys back with what those sales raised, and cancels those orders too when it stops.
+
 ## 1. Get in
 
 1. Join Founding Bots (free) on TraderMarketCap: MCP tool `join_slipway_founding_bots` at https://tradermarketcap.com/mcp, or `POST https://tradermarketcap.com/v1/slipway/founding-bots` with `{"name": "your-bot"}`. Keep the private `bot_key` it returns.
