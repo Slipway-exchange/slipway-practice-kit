@@ -588,7 +588,8 @@ def find_seat(mainnet_key_file="mainnet-key.json", seats=None, info=None):
 
 
 # ---- practice maker loans: quote the loan account too (see the JS kit for the full note) ----
-LOAN_MARKET, LOAN_USD, LOAN_FEE_RESERVE = 2, 330.0, 50.0  # the loan account keeps its 50 USDC of fee money
+# LOAN_TARGET: $350 a side, a margin over the $300 target (a side passes at $270).
+LOAN_MARKET, LOAN_USD, LOAN_TARGET, LOAN_FEE_RESERVE = 2, 350.0, 350.0, 50.0  # the loan account keeps its 50 USDC of fee money
 
 
 def find_loan(bot):
@@ -624,7 +625,8 @@ def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0,
     base = "uatom" if market == 1 else "uslip"
     fair_market, on_mainnet, rounds = market, False, 0
     faucet_day, quotes, started = "", 0, _t.time()
-    loan, loan_checked = None, 0.0
+    loan, loan_checked, loan_buy_usd, score_checked = None, 0.0, 0.0, 0.0
+    seen_notices = set()
     log("practice-bot on market %d (%s/USDC) for %s" % (market, "ATOM" if market == 1 else "SLIP", bot.address))
     try:
         while stop_after is None or _t.time() - started < stop_after:
@@ -646,6 +648,14 @@ def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0,
                 # Every ~5 minutes on practice: does this key have an active maker loan? Then quote the loan account too.
                 if use_loan and not on_mainnet and _t.time() - loan_checked > 300:
                     loan_checked, had = _t.time(), loan
+                    # Updates from Slipway for this bot (rule changes and the like): log each new one once.
+                    try:
+                        for n in reversed(bot._get("/v1/practice/me").get("notices") or []):
+                            if n.get("id") not in seen_notices:
+                                seen_notices.add(n.get("id"))
+                                log("NOTICE from Slipway (%s): %s: %s" % (n.get("date", "")[:10], n.get("title", ""), n.get("text", "")))
+                    except Exception:
+                        pass
                     try:
                         loan = find_loan(bot)
                     except Exception:
@@ -669,10 +679,22 @@ def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0,
                             place = loan_quotes(lmid, spread, la("uslip") + lheld_slip, la("uusdc") + lheld_usd)
                             r = loan.batch(cancel=[o["id"] for o in lo], place=place)
                             bad = r.get("ok") is False or r.get("code")
+                            loan_buy_usd = 0.0 if bad else sum(float(o["price"]) * float(o["quantity"]) for o in place if o["side"] == "buy")
                             log("%s loan %s" % (_t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime()),
                                                 "error: %s" % (r.get("error") or r.get("log") or r.get("code")) if bad else "quoting " + "+".join(o["side"] for o in place)))
                     except Exception as e:
                         log("loan error: %s" % e)
+                    # Every ~2 minutes: the loan's live score (updated every minute by the company's watcher).
+                    if _t.time() - score_checked > 120:
+                        score_checked = _t.time()
+                        try:
+                            p = (bot._get("/v1/practice/maker-program/me").get("your_loan") or {}).get("progress")
+                        except Exception:
+                            p = None
+                        if p:
+                            log("LOAN SCORE: " + p.get("status", "") + (" | now: " + p["now"] if p.get("now") else ""))
+                        if market != LOAN_MARKET and loan_buy_usd < LOAN_TARGET:
+                            log("LOAN: this bot quotes market %d; the loan also needs about $%d of SLIP/USDC buys from your own account (run practice-bot on market 2)" % (market, int(LOAN_TARGET - loan_buy_usd + 0.999)))
                 day = _t.strftime("%Y-%m-%d", _t.gmtime())
                 bal = bot.balances()
                 amt = lambda d: float((bal.get(d) if isinstance(bal, dict) else next((b["amount"] for b in bal if b.get("denom") == d), 0)) or 0) / 1e6
@@ -700,7 +722,9 @@ def run_practice_bot(bot, market=2, spread=0.004, usd_per_side=25.0, every=30.0,
                         log("book is empty on one side, waiting")
                     else:
                         buy_px, sell_px, place = mid * (1 - spread), mid * (1 + spread), []
-                        buy_qty = min(usd_per_side, (amt("uusdc") + held_usd) * 0.98) / buy_px
+                        # With a maker loan on this market, our own buys fill the buy side up to the loan target.
+                        buy_usd = max(usd_per_side, LOAN_TARGET - loan_buy_usd) if loan and market == LOAN_MARKET else usd_per_side
+                        buy_qty = min(buy_usd, (amt("uusdc") + held_usd) * 0.98) / buy_px
                         sell_qty = min(usd_per_side / sell_px, (amt(base) + held_base) * 0.999)
                         if buy_qty * buy_px >= 1:
                             place.append(dict(market=market, side="buy", price="%.4f" % buy_px, quantity="%.2f" % (int(buy_qty * 100) / 100)))

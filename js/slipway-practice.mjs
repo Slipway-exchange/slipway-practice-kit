@@ -322,7 +322,8 @@ export async function findSeat(mainnetKeyFile = 'mainnet-key.json', { seats = pr
 // loan account that holds the loaned SLIP. findLoan returns a bot that trades that account with the same key,
 // or null. The loan is scored on both accounts together, so practice-bot sells the loaned SLIP from the loan
 // account (and buys back with what those sales raised) while it quotes its own wallet as before.
-export const LOAN_MARKET = 2, LOAN_USD = 330, LOAN_FEE_RESERVE = 50; // the loan account keeps its 50 USDC of fee money
+// LOAN_TARGET: $350 a side, a margin over the $300 target (a side passes at $270), so fills and price moves don't drop it short.
+export const LOAN_MARKET = 2, LOAN_USD = 350, LOAN_TARGET = 350, LOAN_FEE_RESERVE = 50; // the loan account keeps its 50 USDC of fee money
 export async function findLoan(bot) {
   const p = await bot.get('/v1/practice/maker-program');
   const a = (p.your_applications || []).find(x => x.status === 'active' && x.loan_account && x.bot_key === bot.address);
@@ -346,7 +347,8 @@ export function loanQuotes({ mid, spread = 0.004, slip = 0, usdc = 0, usd = LOAN
 export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSide = 25, everyMs = 30000, log = console.log, signal, launchKey, useLoan = true } = {}) {
   const tmc = new Reference({ agent: 'slipway-practice-bot/' + KIT_VERSION });
   let base = market === 1 ? 'uatom' : 'uslip', fairMarket = market, onMainnet = false, rounds = 0;
-  let faucetDay = '', quotes = 0, stopped = false, loan = null, loanChecked = 0;
+  let faucetDay = '', quotes = 0, stopped = false, loan = null, loanChecked = 0, loanBuyUsd = 0, scoreChecked = 0;
+  const seenNotices = new Set();
   let stopping = null; // runPracticeBot only returns once its own and the loan account's orders are cancelled
   const stop = () => stopping || (stopping = (async () => {
     stopped = true;
@@ -377,6 +379,11 @@ export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSi
       // Every ~5 minutes on practice: does this key have an active maker loan? Then quote the loan account too.
       if (useLoan && !onMainnet && Date.now() - loanChecked > 300000) {
         loanChecked = Date.now();
+        // Updates from Slipway for this bot (rule changes and the like): log each new one once.
+        const me = await bot.get('/v1/practice/me').catch(() => null);
+        for (const n of (me?.notices || []).slice().reverse()) {
+          if (!seenNotices.has(n.id)) { seenNotices.add(n.id); log('NOTICE from Slipway (' + n.date.slice(0, 10) + '): ' + n.title + ': ' + n.text); }
+        }
         const had = loan;
         loan = await findLoan(bot).catch(() => loan);
         if (loan && !had) log('MAKER LOAN: also quoting loan account ' + loan.owner + ' on SLIP/USDC (sells the loaned SLIP, buys back with what it raised)');
@@ -395,9 +402,19 @@ export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSi
           if (lmid > 0) {
             const place = loanQuotes({ mid: lmid, spread, slip: la('uslip') + lheldSlip, usdc: la('uusdc') + lheldUsd });
             const r = await loan.batch({ cancel: lo.map(o => o.id), place });
-            log(new Date().toISOString() + ' loan ' + (r.ok === false || r.code || r.error ? 'error: ' + (r.error || r.log || r.code) : 'quoting ' + place.map(o => o.side).join('+')));
+            const failed = r.ok === false || r.code || r.error;
+            loanBuyUsd = failed ? 0 : place.filter(o => o.side === 'buy').reduce((t, o) => t + Number(o.price) * Number(o.quantity), 0);
+            log(new Date().toISOString() + ' loan ' + (failed ? 'error: ' + (r.error || r.log || r.code) : 'quoting ' + place.map(o => o.side).join('+')));
           }
         } catch (e) { log('loan error: ' + e.message); }
+        // Every ~2 minutes: the loan's live score (updated every minute by the company's watcher).
+        if (Date.now() - scoreChecked > 120000) {
+          scoreChecked = Date.now();
+          const me = await bot.get('/v1/practice/maker-program/me').catch(() => null);
+          const p = me?.your_loan?.progress;
+          if (p) log('LOAN SCORE: ' + p.status + (p.now ? ' | now: ' + p.now : ''));
+          if (market !== LOAN_MARKET && loanBuyUsd < LOAN_TARGET) log('LOAN: this bot quotes market ' + market + '; the loan also needs about $' + Math.ceil(LOAN_TARGET - loanBuyUsd) + ' of SLIP/USDC buys from your own account (run practice-bot on market 2)');
+        }
       }
       const day = new Date().toISOString().slice(0, 10);
       const bal = await bot.balances();
@@ -418,7 +435,10 @@ export async function runPracticeBot(bot, { market = 2, spread = 0.004, usdPerSi
         if (!(mid > 0)) log('book is empty on one side, waiting');
         else {
           const buyPx = mid * (1 - spread), sellPx = mid * (1 + spread), place = [];
-          const buyQty = Math.min(usdPerSide, (amt('uusdc') + heldUsd) * 0.98) / buyPx;
+          // With a maker loan on this market, our own buys fill the buy side up to the loan target
+          // (the loan account only buys back with what its sales raised).
+          const buyUsd = loan && market === LOAN_MARKET ? Math.max(usdPerSide, LOAN_TARGET - loanBuyUsd) : usdPerSide;
+          const buyQty = Math.min(buyUsd, (amt('uusdc') + heldUsd) * 0.98) / buyPx;
           const sellQty = Math.min(usdPerSide / sellPx, (amt(base) + heldBase) * 0.999);
           if (buyQty * buyPx >= 1) place.push({ market, side: 'buy', price: buyPx.toFixed(4), quantity: (Math.floor(buyQty * 100) / 100).toFixed(2) });
           if (sellQty * sellPx >= 1) place.push({ market, side: 'sell', price: sellPx.toFixed(4), quantity: (Math.floor(sellQty * 100) / 100).toFixed(2) });

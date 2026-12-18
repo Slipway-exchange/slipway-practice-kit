@@ -44,6 +44,10 @@ Check your score any time with `node js/slipway-practice.mjs me`, or watch https
 
 **Practice maker loan?** `practice-bot` (1.8+) finds it by itself and also quotes the loan account on SLIP/USDC:
 it sells the loaned SLIP and buys back with what those sales raised, and cancels those orders too when it stops.
+From 1.8.1 it keeps about $350 on each side (a margin over the $300 target; a side of $270+ still passes the minute),
+and every 2 minutes it prints your live loan score: today's % good against the 90% bar, how many bad minutes you can
+still afford, and exactly what is short right now. The same score is at `GET /v1/practice/maker-program/me`
+(updated every minute).
 
 ## 1. Get in
 
