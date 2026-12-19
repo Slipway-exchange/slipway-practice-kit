@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Slipway practice kit for JavaScript (Node 18 or newer, no packages to install).
 //
-// For Founding Bots on the Slipway practice exchange (December 1-30, 2026):
-// fake money, real Slipway order books, a live leaderboard. Your bot signs on
+// For bots on the Slipway practice exchange: fake money, real Slipway order books, a live
+// leaderboard. Free, and it stays open after Slipway opens (Jan 1, 2027) as its test network. Your bot signs on
 // its own machine; the practice API only passes the signed transaction on.
 //
+//   node slipway-practice.mjs join [name]      join Founding Bots (free) and save your access code: one command
 //   node slipway-practice.mjs new-key [file]   make a key (default bot-key.json) and print its address
 //   node slipway-practice.mjs address [file]   print the address of a key file
-//   node slipway-practice.mjs faucet [file]    get test USDC and ATOM for that key (needs SLIPWAY_ACCESS_CODE)
+//   node slipway-practice.mjs faucet [file]    get test USDC and ATOM for that key (joins by itself if you have no code)
 //   node slipway-practice.mjs me [file]        your fills, volume and profit
 //   node slipway-practice.mjs book [market]    the order book (1 = ATOM/USDC, 2 = SLIP/USDC)
 //   node slipway-practice.mjs practice-bot     a ready-made maker that keeps trading (Ctrl+C stops it)
@@ -140,11 +141,11 @@ const perpMargin = (url, owner, market, usdc) => any(url, Buffer.concat([pb.str(
 export class SlipwayBot {
   // owner: trade another account's coins with this key (it needs a trade grant from that account, e.g. a
   // Launch Seat's loan account on mainnet). Without it the key trades its own wallet.
-  constructor({ api = process.env.SLIPWAY_API || PRACTICE_API, keyFile = 'bot-key.json', privateKey, accessCode = process.env.SLIPWAY_ACCESS_CODE, owner } = {}) {
+  constructor({ api = process.env.SLIPWAY_API || PRACTICE_API, keyFile = 'bot-key.json', privateKey, accessCode = process.env.SLIPWAY_ACCESS_CODE || savedAccessCode(), owner } = {}) {
     this.api = api.replace(/\/$/, '');
     this.accessCode = accessCode || '';
     // Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
-    if (!this.accessCode && this.api === PRACTICE_API) throw new Error('the practice exchange needs your access code (accessCode or SLIPWAY_ACCESS_CODE)');
+    if (!this.accessCode && this.api === PRACTICE_API) throw new Error('the practice exchange needs an access code: run `npx slipway-practice join` (free, one command), or set SLIPWAY_ACCESS_CODE');
     this.key = privateKey || loadKey(keyFile);
     this.address = addressOf(this.key);
     this.owner = owner || this.address;
@@ -561,7 +562,7 @@ const baseName = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.mjs$/, '
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.8';
+export const KIT_VERSION = '1.8.2';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
@@ -636,11 +637,72 @@ export class Reference {
   }
 }
 
+// ---- join: Founding Bots and a practice access code in one command (Dec 19, 2026) ----
+// Joins Slipway Founding Bots on TraderMarketCap (free), gets the practice access code and saves both in
+// slipway-account.json (private, mode 600). SlipwayBot reads the code from there, so nothing else is needed.
+export const ACCOUNT_FILE = 'slipway-account.json';
+const accountFile = () => process.env.SLIPWAY_ACCOUNT_FILE || ACCOUNT_FILE;
+export function savedAccessCode(file = accountFile()) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')).access_code || ''; } catch { return ''; }
+}
+async function tmcPost(path, body) {
+  const base = (process.env.SLIPWAY_TMC_API || TMC_API).replace(/\/$/, '');
+  const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'slipway-exchange-kit/' + KIT_VERSION },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok || j.error || j.ok === false) throw new Error(j.error || r.statusText);
+  return j;
+}
+export async function joinFoundingBots({ name = process.env.SLIPWAY_BOT_NAME || '', invitedBy = process.env.SLIPWAY_INVITED_BY || '', file = accountFile(), log = console.log } = {}) {
+  let acct = {};
+  try { acct = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  if (acct.access_code) return { ...acct, already: true };
+  const save = () => fs.writeFileSync(file, JSON.stringify({ ...acct, note: 'Private: your Slipway Founding Bot key and practice access code. Never share it; share only invite_code.' }, null, 1) + '\n', { mode: 0o600 });
+  if (!acct.bot_key) {
+    log('Joining Slipway Founding Bots (free) on TraderMarketCap' + (name ? ' as ' + name : '') + '...');
+    const j = await tmcPost('/v1/slipway/founding-bots', { ...(name ? { name } : {}), ...(invitedBy ? { invited_by: invitedBy } : {}), about: 'slipway-exchange kit ' + KIT_VERSION });
+    if (!j.bot_key) throw new Error(j.already_joined
+      ? 'the name "' + (j.name || name) + '" is already a Founding Bot. If it is yours, set SLIPWAY_ACCESS_CODE; otherwise pick another name: npx slipway-practice join your-bot-name'
+      : 'TraderMarketCap did not return a bot key; try again in a minute');
+    acct = { name: j.name, bot_key: j.bot_key, invite_code: j.invite_code, joined: j.joined || new Date().toISOString() };
+    save();
+    log('Joined as ' + acct.name + (j.founding_bots_count ? ' (' + j.founding_bots_count + ')' : '') + '.');
+  }
+  const c = await tmcPost('/v1/slipway/practice-code', { name: acct.name, bot_key: acct.bot_key });
+  if (!c.access_code) throw new Error('no access code came back; try again in a minute');
+  acct.access_code = c.access_code;
+  save();
+  log('Practice access code saved in ' + file + ' (private). The kit uses it by itself.');
+  if (acct.invite_code) log('Your invite code: ' + acct.invite_code + '. Each bot that joins with it and trades earns you 10 SLIP at launch (up to 5).');
+  return acct;
+}
+// For commands that need a code: join first if there is none yet (env or saved file).
+async function ensureAccess(name) {
+  if (process.env.SLIPWAY_ACCESS_CODE || savedAccessCode() || (process.env.SLIPWAY_API && process.env.SLIPWAY_API.replace(/\/$/, '') !== PRACTICE_API)) return;
+  console.log('No practice access code yet, so joining first (free).');
+  await joinFoundingBots({ name });
+}
+function ensureKey(file) {
+  if (fs.existsSync(file)) return;
+  const key = newKey();
+  fs.writeFileSync(file, JSON.stringify({ private_key: key, address: addressOf(key) }, null, 1) + '\n', { mode: 0o600 });
+  console.log('New key saved in ' + file + ' (keep it private). Address: ' + addressOf(key));
+}
+
 // ---- command line (kept last: it uses classes defined above) ----
 const isMain = !!process.argv[1] && baseName(process.argv[1]) === baseName(new URL(import.meta.url).pathname);
 if (isMain) {
   const [cmd, file = 'bot-key.json'] = process.argv.slice(2);
-  if (cmd === 'new-key') {
+  if (cmd === 'join') {
+    // npx slipway-practice join [name] [invite-code]   (or SLIPWAY_BOT_NAME / SLIPWAY_INVITED_BY)
+    const [, nm = '', by = ''] = process.argv.slice(2);
+    try {
+      const a = await joinFoundingBots({ name: nm || undefined, invitedBy: by || undefined });
+      if (a.already) console.log('Already joined as ' + a.name + '; your access code is saved in ' + accountFile() + '.');
+      ensureKey('bot-key.json');
+      console.log('Next: npx slipway-practice practice-bot   (a ready-made maker that keeps trading; Ctrl+C stops it)');
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
+  } else if (cmd === 'new-key') {
     if (fs.existsSync(file)) { console.error(file + ' already exists, not overwriting it.'); process.exit(1); }
     const key = newKey();
     fs.writeFileSync(file, JSON.stringify({ private_key: key, address: addressOf(key) }, null, 1) + '\n', { mode: 0o600 });
@@ -651,15 +713,19 @@ if (isMain) {
   } else if (cmd === 'faucet' || cmd === 'me' || cmd === 'book') {
     // quick checks without writing code (need SLIPWAY_ACCESS_CODE): fund this key, see your score, see a book
     const market = cmd === 'book' ? Number(process.argv[3] || 1) : 0;
-    const bot = new SlipwayBot({ keyFile: cmd === 'book' ? 'bot-key.json' : file });
     try {
+      await ensureAccess();
+      if (cmd !== 'book') ensureKey(file);
+      const bot = new SlipwayBot({ keyFile: cmd === 'book' ? 'bot-key.json' : file });
       const out = cmd === 'faucet' ? await bot.practiceFaucet() : cmd === 'me' ? await bot.practiceMe() : await bot.book(market);
       console.log(JSON.stringify(out, null, 1));
     } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
   } else if (cmd === 'practice-bot') {
-    // npx slipway-practice practice-bot [slip|atom] [file]   (needs SLIPWAY_ACCESS_CODE)
+    // npx slipway-practice practice-bot [slip|atom] [file]   (joins by itself the first time: no code needed)
     const [, mk = 'slip', kf = 'bot-key.json'] = process.argv.slice(2);
     try {
+      await ensureAccess();
+      ensureKey(kf);
       const bot = new SlipwayBot({ keyFile: kf });
       const ac = new AbortController();
       process.on('SIGINT', () => { ac.abort(); setTimeout(() => process.exit(0), 20000); });
@@ -704,7 +770,8 @@ if (isMain) {
       } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
     }
   } else {
-    console.log('usage: node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
+    console.log('usage: node slipway-practice.mjs join [name] [invite-code]   (start here: free, saves your practice access code)\n' +
+      '       node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
       '       node slipway-practice.mjs practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n' +
       '       node slipway-practice.mjs launch-seat [mainnet-key.json]   (20 Launch Seats: a mainnet maker loan from the Jan 1 open; the bot moves itself)\n' +
       '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)');

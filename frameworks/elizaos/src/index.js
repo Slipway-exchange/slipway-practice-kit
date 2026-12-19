@@ -1,7 +1,7 @@
 // plugin-slipway: Slipway for ElizaOS agents.
 //
-// Slipway is a new exchange with its own chain, opening Jan 1, 2027 (noon CT). Until Dec 30 it runs a
-// practice exchange with fake money on real Slipway order books. This plugin calls TraderMarketCap's
+// Slipway is a new exchange with its own chain, opening Jan 1, 2027 (noon CT). Its practice exchange (fake
+// money, real Slipway order books) is open now and stays open after launch as its free test network. This plugin calls TraderMarketCap's
 // public Slipway API, so it needs no keys to start:
 //
 //   SLIPWAY_PRACTICE_TRADE  first practice trade in one call (joins Founding Bots, practice code, wallet, order)

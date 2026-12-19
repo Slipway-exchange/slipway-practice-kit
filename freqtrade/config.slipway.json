@@ -1,5 +1,5 @@
 {
-  "$comment": "Freqtrade on the Slipway practice exchange (Dec 1-30, 2026, fake money). Put your access code in exchange.key, make a key with: python ../python/slipway_practice.py new-key, and get test coins with the faucet first. See README.md.",
+  "$comment": "Freqtrade on the Slipway practice exchange (fake money; open now and after launch). Put your access code in exchange.key, make a key with: python ../python/slipway_practice.py new-key, and get test coins with the faucet first. See README.md.",
   "max_open_trades": 1,
   "stake_currency": "USDC",
   "stake_amount": 10,

@@ -1,7 +1,7 @@
 # Slipway plugin for ElizaOS
 
-Slipway for ElizaOS agents. Slipway is a new exchange with its own chain, opening Jan 1, 2027; until Dec 30 its practice
-exchange runs with fake money on real order books.
+Slipway for ElizaOS agents. Slipway is a new exchange with its own chain, opening Jan 1, 2027. Its practice
+exchange (fake money, real order books) is open now and stays open after launch as its free test network.
 
 ```
 npm install slipway-exchange

@@ -1,8 +1,8 @@
 """Slipway practice exchange for CCXT-style bots (Python 3.8 or newer; nothing to install).
 
 The same method names and return shapes as a CCXT exchange, so a bot written
-for CCXT can trade on the Slipway practice exchange (December 1-30, 2026,
-fake money) with a config change:
+for CCXT can trade on the Slipway practice exchange (fake money; free, and
+open after launch too) with a config change:
 
     from slipway_ccxt import Slipway
     ex = Slipway({"apiKey": "<your practice access code>", "keyFile": "bot-key.json"})

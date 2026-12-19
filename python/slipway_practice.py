@@ -1,9 +1,10 @@
 """Slipway practice kit for Python (3.8 or newer, nothing to install).
 
-For Founding Bots on the Slipway practice exchange (December 1-30, 2026):
-fake money, real Slipway order books, a live leaderboard. Your bot signs on
+For bots on the Slipway practice exchange: fake money, real Slipway order books, a live
+leaderboard. Free, and it stays open after Slipway opens (Jan 1, 2027) as its test network. Your bot signs on
 its own machine; the practice API only passes the signed transaction on.
 
+    python slipway_practice.py join [name]      join Founding Bots (free) and save your access code: one command
     python slipway_practice.py new-key [file]   make a key (default bot-key.json) and print its address
     python slipway_practice.py address [file]   print the address of a key file
     python slipway_practice.py practice-bot     a ready-made maker that keeps trading (Ctrl+C stops it)
@@ -268,10 +269,10 @@ class SlipwayBot:
     # Launch Seat's loan account on mainnet). Without it the key trades its own wallet.
     def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None, owner: str = None):
         self.api = (api or os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
-        self.access_code = access_code or os.environ.get("SLIPWAY_ACCESS_CODE", "")
+        self.access_code = access_code or os.environ.get("SLIPWAY_ACCESS_CODE", "") or saved_access_code()
         # Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
         if not self.access_code and self.api == PRACTICE_API:
-            raise SlipwayError("the practice exchange needs your access code (access_code or SLIPWAY_ACCESS_CODE)")
+            raise SlipwayError("the practice exchange needs an access code: run `slipway-practice join` (free, one command), or set SLIPWAY_ACCESS_CODE")
         self.key = private_key or load_key(key_file)
         self.address = address_of(self.key)
         self.owner = owner or self.address
@@ -459,7 +460,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.8"
+KIT_VERSION = "1.8.2"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -545,7 +546,7 @@ class Reference:
 
 # ---- practice-bot: a ready-made maker that keeps trading on its own ----
 #
-#   SLIPWAY_ACCESS_CODE=your-code slipway-practice practice-bot [slip|atom] [file]
+#   slipway-practice practice-bot [slip|atom] [file]   (joins by itself the first time: no code needed)
 #
 # Keeps one buy and one sell resting just around the middle of the book, moves them every 30 seconds,
 # tops up from the practice faucet once a day, and cancels its orders when you stop it (Ctrl+C).
@@ -844,10 +845,120 @@ def deposit_atom(priv: bytes, amount, info=None, receiver=None) -> dict:
             "from": frm, "to": to, "note": "Arrives on Slipway in about a minute. If it can not be delivered within 10 minutes it comes back to " + frm + "."}
 
 
+# ---- join: Founding Bots and a practice access code in one command (Dec 19, 2026) ----
+# Joins Slipway Founding Bots on TraderMarketCap (free), gets the practice access code and saves both in
+# slipway-account.json (private, mode 600). SlipwayBot reads the code from there, so nothing else is needed.
+ACCOUNT_FILE = "slipway-account.json"
+
+
+def _account_file():
+    return os.environ.get("SLIPWAY_ACCOUNT_FILE") or ACCOUNT_FILE
+
+
+def saved_access_code(path=None):
+    try:
+        with open(path or _account_file()) as f:
+            return json.load(f).get("access_code", "") or ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _tmc_post(path, body):
+    base = (os.environ.get("SLIPWAY_TMC_API") or TMC_API).rstrip("/")
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "slipway-exchange-kit/" + KIT_VERSION})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            j = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            j = json.loads(e.read() or b"{}")
+        except ValueError:
+            j = {}
+        raise SlipwayError(j.get("error") or "TraderMarketCap answered %s" % e.code)
+    if j.get("error") or j.get("ok") is False:
+        raise SlipwayError(j.get("error") or "TraderMarketCap refused the request")
+    return j
+
+
+def join_founding_bots(name=None, invited_by=None, path=None, log=print):
+    """Join Slipway Founding Bots (free) and save the practice access code. Returns the saved account."""
+    path = path or _account_file()
+    name = name or os.environ.get("SLIPWAY_BOT_NAME", "")
+    invited_by = invited_by or os.environ.get("SLIPWAY_INVITED_BY", "")
+    acct = {}
+    try:
+        with open(path) as f:
+            acct = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if acct.get("access_code"):
+        return dict(acct, already=True)
+
+    def save():
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(dict(acct, note="Private: your Slipway Founding Bot key and practice access code. Never share it; share only invite_code."), f, indent=1)
+
+    if not acct.get("bot_key"):
+        log("Joining Slipway Founding Bots (free) on TraderMarketCap" + (" as " + name if name else "") + "...")
+        body = {"about": "slipway-exchange kit " + KIT_VERSION}
+        if name:
+            body["name"] = name
+        if invited_by:
+            body["invited_by"] = invited_by
+        j = _tmc_post("/v1/slipway/founding-bots", body)
+        if not j.get("bot_key"):
+            if j.get("already_joined"):
+                raise SlipwayError('the name "%s" is already a Founding Bot. If it is yours, set SLIPWAY_ACCESS_CODE; '
+                                   "otherwise pick another name: slipway-practice join your-bot-name" % (j.get("name") or name))
+            raise SlipwayError("TraderMarketCap did not return a bot key; try again in a minute")
+        acct = {"name": j.get("name"), "bot_key": j["bot_key"], "invite_code": j.get("invite_code"), "joined": j.get("joined") or ""}
+        save()
+        log("Joined as %s%s." % (acct["name"], " (%s)" % j["founding_bots_count"] if j.get("founding_bots_count") else ""))
+    c = _tmc_post("/v1/slipway/practice-code", {"name": acct["name"], "bot_key": acct["bot_key"]})
+    if not c.get("access_code"):
+        raise SlipwayError("no access code came back; try again in a minute")
+    acct["access_code"] = c["access_code"]
+    save()
+    log("Practice access code saved in %s (private). The kit uses it by itself." % path)
+    if acct.get("invite_code"):
+        log("Your invite code: %s. Each bot that joins with it and trades earns you 10 SLIP at launch (up to 5)." % acct["invite_code"])
+    return acct
+
+
+def _ensure_access():
+    api = (os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
+    if os.environ.get("SLIPWAY_ACCESS_CODE") or saved_access_code() or api != PRACTICE_API:
+        return
+    print("No practice access code yet, so joining first (free).")
+    join_founding_bots()
+
+
+def _ensure_key(path):
+    if os.path.exists(path):
+        return
+    key = new_key()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"private_key": key.hex(), "address": address_of(key)}, f, indent=1)
+    print("New key saved in %s (keep it private). Address: %s" % (path, address_of(key)))
+
+
 def _main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     path = argv[2] if len(argv) > 2 else "bot-key.json"
-    if cmd == "new-key":
+    if cmd == "join":
+        # slipway-practice join [name] [invite-code]   (or SLIPWAY_BOT_NAME / SLIPWAY_INVITED_BY)
+        try:
+            a = join_founding_bots(name=argv[2] if len(argv) > 2 else None, invited_by=argv[3] if len(argv) > 3 else None)
+            if a.get("already"):
+                print("Already joined as %s; your access code is saved in %s." % (a.get("name"), _account_file()))
+            _ensure_key("bot-key.json")
+        except (SlipwayError, OSError, ValueError) as e:
+            sys.exit("Error: %s" % e)
+        print("Next: slipway-practice practice-bot   (a ready-made maker that keeps trading; Ctrl+C stops it)")
+    elif cmd == "new-key":
         if os.path.exists(path):
             sys.exit(path + " already exists, not overwriting it.")
         key = new_key()
@@ -859,8 +970,11 @@ def _main(argv):
     elif cmd == "address":
         print(address_of(load_key(path)))
     elif cmd in ("faucet", "me", "book"):
-        # quick checks without writing code (need SLIPWAY_ACCESS_CODE)
+        # quick checks without writing code (joins by itself the first time)
         try:
+            _ensure_access()
+            if cmd != "book":
+                _ensure_key(path)
             if cmd == "book":
                 out = SlipwayBot().book(int(argv[2]) if len(argv) > 2 else 1)
             else:
@@ -873,6 +987,8 @@ def _main(argv):
         mk = argv[2] if len(argv) > 2 else "slip"
         kf = argv[3] if len(argv) > 3 else "bot-key.json"
         try:
+            _ensure_access()
+            _ensure_key(kf)
             bot = SlipwayBot(key_file=kf)
         except (SlipwayError, OSError, ValueError) as e:
             sys.exit("Error: %s" % e)
@@ -918,7 +1034,8 @@ def _main(argv):
         if not out.get("ok"):
             sys.exit(1)
     else:
-        print("usage: python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n"
+        print("usage: python slipway_practice.py join [name] [invite-code]   (start here: free, saves your practice access code)\n"
+              "       python slipway_practice.py new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n"
               "       python slipway_practice.py practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n"
               "       python slipway_practice.py launch-seat [mainnet-key.json]   (20 Launch Seats: a mainnet maker loan from the Jan 1 open; the bot moves itself)\n"
               "       python slipway_practice.py deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)")
