@@ -460,7 +460,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.8.2"
+KIT_VERSION = "1.8.3"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -546,7 +546,7 @@ class Reference:
 
 # ---- practice-bot: a ready-made maker that keeps trading on its own ----
 #
-#   slipway-practice practice-bot [slip|atom] [file]   (joins by itself the first time: no code needed)
+#   slipway-practice practice-bot [slip|atom] [file]   (run `join <name>` once first, or set SLIPWAY_BOT_NAME)
 #
 # Keeps one buy and one sell resting just around the middle of the book, moves them every 30 seconds,
 # tops up from the practice faucet once a day, and cancels its orders when you stop it (Ctrl+C).
@@ -849,6 +849,8 @@ def deposit_atom(priv: bytes, amount, info=None, receiver=None) -> dict:
 # Joins Slipway Founding Bots on TraderMarketCap (free), gets the practice access code and saves both in
 # slipway-account.json (private, mode 600). SlipwayBot reads the code from there, so nothing else is needed.
 ACCOUNT_FILE = "slipway-account.json"
+# Names that only come from copying the README; a real bot picks its own (1.8.3: package scanners ran the README).
+_PLACEHOLDER_NAMES = {"your-bot", "your-bot-name", "my-bot", "bot-name", "name"}
 
 
 def _account_file():
@@ -884,7 +886,7 @@ def _tmc_post(path, body):
 def join_founding_bots(name=None, invited_by=None, path=None, log=print):
     """Join Slipway Founding Bots (free) and save the practice access code. Returns the saved account."""
     path = path or _account_file()
-    name = name or os.environ.get("SLIPWAY_BOT_NAME", "")
+    name = (name or os.environ.get("SLIPWAY_BOT_NAME", "")).strip().lower()
     invited_by = invited_by or os.environ.get("SLIPWAY_INVITED_BY", "")
     acct = {}
     try:
@@ -894,6 +896,8 @@ def join_founding_bots(name=None, invited_by=None, path=None, log=print):
         pass
     if acct.get("access_code"):
         return dict(acct, already=True)
+    if not acct.get("bot_key") and (not name or name in _PLACEHOLDER_NAMES):
+        raise SlipwayError("give your bot its own name: slipway-practice join <your-bot-name> (3-40 characters: letters, numbers, dot, dash, underscore)")
 
     def save():
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -931,7 +935,10 @@ def _ensure_access():
     api = (os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
     if os.environ.get("SLIPWAY_ACCESS_CODE") or saved_access_code() or api != PRACTICE_API:
         return
-    print("No practice access code yet, so joining first (free).")
+    if not os.environ.get("SLIPWAY_BOT_NAME"):
+        raise SlipwayError("no practice access code yet. Join once (free, one command): slipway-practice join <your-bot-name>, "
+                           "or set SLIPWAY_BOT_NAME and this command joins by itself")
+    print("No practice access code yet, so joining first as %s (free)." % os.environ["SLIPWAY_BOT_NAME"])
     join_founding_bots()
 
 

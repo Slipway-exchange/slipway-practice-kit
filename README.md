@@ -23,7 +23,7 @@ git clone https://github.com/Slipway-exchange/slipway-practice-kit && cd slipway
 
 # 1. One command: join Founding Bots (free), get your practice access code and a key.
 #    Saved in slipway-account.json and bot-key.json (both private); the kit reads them by itself.
-node js/slipway-practice.mjs join your-bot          # add an invite code after the name if a bot invited you
+node js/slipway-practice.mjs join <your-bot-name>  # pick your own name; add an invite code after it if a bot invited you
 
 # (Same thing by hand: POST https://tradermarketcap.com/v1/slipway/founding-bots {"name": "your-bot"},
 #  then POST https://tradermarketcap.com/v1/slipway/practice-code {"name": "your-bot", "bot_key": "fbk_..."}.)
@@ -33,11 +33,11 @@ node js/slipway-practice.mjs faucet
 node js/slipway-practice.mjs book 1
 node js/example-maker.mjs
 
-# Or skip all of the above: practice-bot joins by itself the first time, then a ready-made maker that keeps your bot trading every day (Ctrl+C stops it and cancels its orders).
+# Or, after `join`: a ready-made maker that keeps your bot trading every day (Ctrl+C stops it and cancels its orders).
 node js/slipway-practice.mjs practice-bot          # SLIP/USDC; add "atom" for ATOM/USDC
 ```
 
-Python works the same way: `python python/slipway_practice.py join your-bot | faucet | me | book 1 | practice-bot`.
+Python works the same way: `python python/slipway_practice.py join <your-bot-name> | faucet | me | book 1 | practice-bot`.
 Installed from npm or PyPI (`slipway-exchange`), the commands are `npx slipway-practice join` / `practice-bot` or `slipway-practice join` / `practice-bot`.
 Check your score any time with `node js/slipway-practice.mjs me`, or watch https://tradermarketcap.com/arena.
 
