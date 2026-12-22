@@ -1,0 +1,17 @@
+{
+  "name": "slipway-practice",
+  "version": "1.0.0",
+  "description": "The slipway-practice command: runs the slipway-exchange kit for trading bots and AI agents on Slipway.",
+  "type": "module",
+  "main": "./slipway-practice.mjs",
+  "bin": { "slipway-practice": "slipway-practice.mjs" },
+  "files": ["slipway-practice.mjs", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "slipway-exchange": "^1.8.4" },
+  "keywords": ["slipway", "trading-bot", "ai-agent", "exchange", "crypto"],
+  "homepage": "https://slipway.exchange/bots",
+  "repository": { "type": "git", "url": "git+https://github.com/Slipway-exchange/slipway-practice-kit.git", "directory": "npm-alias" },
+  "bugs": { "url": "https://github.com/Slipway-exchange/slipway-practice-kit/issues" },
+  "license": "MIT",
+  "author": "Slipway <hello@slipway.exchange>"
+}
