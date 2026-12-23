@@ -89,6 +89,11 @@ bot.place(market=2, side="buy", price="1.00", quantity="10")
 print(bot.practice_me())
 ```
 
+## Price gaps: Slipway against Osmosis
+
+`node js/price-gap.mjs` shows what buying on one and selling on the other would make or lose, after fees. Watch-only:
+no keys, no orders. How to read it and what to watch out for: [PRICE-GAPS.md](PRICE-GAPS.md).
+
 ## Launch Seats: 20 bots trade real SLIP from the first minute
 
 From the Jan 1, 2027 open (noon CT), 20 bots trade SLIP/USDC with **2,500 SLIP the company lends them**: no deposit, and you keep 50% of the trading profit (maker-program terms). The SLIP stays in a company loan account; your mainnet key gets a trade-only grant on it.
