@@ -264,10 +264,17 @@ class SlipwayError(Exception):
     pass
 
 
+# SLIP isn't available in the US yet. On the live exchange every SLIP buy must carry these words as its
+# signed public note. The kit adds them only if you say they're true: SlipwayBot(not_in_us=True) or
+# SLIPWAY_NOT_IN_US=yes. Don't set it if you, or whoever the bot buys for, is in the US.
+NOT_IN_US = "I am not in the US, I do not live there, and I am not buying or staking SLIP for anyone who does."
+
+
 class SlipwayBot:
     # owner: trade another account's coins with this key (it needs a trade grant from that account, e.g. a
     # Launch Seat's loan account on mainnet). Without it the key trades its own wallet.
-    def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None, owner: str = None):
+    def __init__(self, api=None, key_file="bot-key.json", private_key: bytes = None, access_code: str = None, owner: str = None, not_in_us: bool = None):
+        self.not_in_us = os.environ.get("SLIPWAY_NOT_IN_US") == "yes" if not_in_us is None else not_in_us is True
         self.api = (api or os.environ.get("SLIPWAY_API") or PRACTICE_API).rstrip("/")
         self.access_code = access_code or os.environ.get("SLIPWAY_ACCESS_CODE", "") or saved_access_code()
         # Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
@@ -344,9 +351,19 @@ class SlipwayBot:
     def balances(self):
         return self._get("/v1/balances?address=" + self.owner)["balances"]
 
+    def _slip_note(self, orders):
+        """The note these orders need: NOT_IN_US on a SLIP buy where the exchange asks for it and the owner confirmed it."""
+        buys = [o for o in orders if o.get("side") != "sell"]
+        if not self.not_in_us or not buys:
+            return ""
+        if self._info is None:
+            self._info = self.info()
+        i = self._info
+        return NOT_IN_US if i.get("slip_buy_memo") == NOT_IN_US and any(int(o["market"]) == int(i.get("slip_market", 0)) for o in buys) else ""
+
     def place(self, market, side, price, quantity, immediate=False):
         """One order: side "buy" or "sell", price in dollars, quantity in tokens. immediate=True: fill now, cancel the rest."""
-        r = self.send([_place(self.owner, market, side, price, quantity, immediate)], free=not immediate)
+        r = self.send([_place(self.owner, market, side, price, quantity, immediate)], self._slip_note([{"market": market, "side": side}]), free=not immediate)
         r["order_id"] = (r.get("order_ids") or [None])[0]
         return r
 
@@ -364,7 +381,7 @@ class SlipwayBot:
             return {"ok": True, "note": "nothing to do"}
         if len(msgs) > 25:
             raise SlipwayError("at most 25 orders and cancels per batch")
-        return self.send(msgs, free=not any(o.get("immediate") for o in place))
+        return self.send(msgs, self._slip_note(place), free=not any(o.get("immediate") for o in place))
 
     # ---- practice perps (only once the practice exchange has switched them on) ----
 
@@ -460,7 +477,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.8.4"
+KIT_VERSION = "1.8.5"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}

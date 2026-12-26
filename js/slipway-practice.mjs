@@ -136,12 +136,19 @@ const perpPlace = (owner, o) => any('/slipway.perps.v1.MsgPlaceOrder', Buffer.co
 const perpCancel = (owner, id) => any('/slipway.perps.v1.MsgCancelOrder', Buffer.concat([pb.str(1, owner), pb.uint(2, id)]));
 const perpMargin = (url, owner, market, usdc) => any(url, Buffer.concat([pb.str(1, owner), pb.uint(2, market), pb.str(3, toBase(usdc))]));
 
+// ---- SLIP and the US ----
+// SLIP isn't available in the US yet. On the live exchange every SLIP buy must carry these words as its
+// signed public note. The kit adds them only if you say they're true: new SlipwayBot({ notInUS: true })
+// or SLIPWAY_NOT_IN_US=yes. Don't set it if you, or whoever the bot buys for, is in the US.
+export const NOT_IN_US = 'I am not in the US, I do not live there, and I am not buying or staking SLIP for anyone who does.';
+
 // ---- the client ----
 
 export class SlipwayBot {
   // owner: trade another account's coins with this key (it needs a trade grant from that account, e.g. a
   // Launch Seat's loan account on mainnet). Without it the key trades its own wallet.
-  constructor({ api = process.env.SLIPWAY_API || PRACTICE_API, keyFile = 'bot-key.json', privateKey, accessCode = process.env.SLIPWAY_ACCESS_CODE || savedAccessCode(), owner } = {}) {
+  constructor({ api = process.env.SLIPWAY_API || PRACTICE_API, keyFile = 'bot-key.json', privateKey, accessCode = process.env.SLIPWAY_ACCESS_CODE || savedAccessCode(), owner, notInUS = process.env.SLIPWAY_NOT_IN_US === 'yes' } = {}) {
+    this.notInUS = notInUS === true;
     this.api = api.replace(/\/$/, '');
     this.accessCode = accessCode || '';
     // Only the practice exchange needs an access code; Slipway itself (from Jan 1, SLIPWAY_API) needs none.
@@ -191,8 +198,17 @@ export class SlipwayBot {
 
   // place puts one order: { market, side: 'buy'|'sell', price: dollars, quantity: tokens, immediate? }.
   // immediate: true means fill now and cancel whatever is left.
+  // _slipNote is the note a transaction with these orders needs: NOT_IN_US on a SLIP buy where the exchange
+  // asks for it and the owner has confirmed it, nothing otherwise (the exchange then says what to do).
+  async _slipNote(orders) {
+    if (!this.notInUS || !orders.some(o => o.side !== 'sell')) return '';
+    if (!this._info) this._info = await this.info();
+    const i = this._info;
+    return i.slip_buy_memo === NOT_IN_US && orders.some(o => o.side !== 'sell' && Number(o.market) === Number(i.slip_market)) ? NOT_IN_US : '';
+  }
+
   async place(order) {
-    const r = await this.send([placeOrder(this.owner, order)], '', !order.immediate);
+    const r = await this.send([placeOrder(this.owner, order)], await this._slipNote([order]), !order.immediate);
     return { ...r, order_id: (r.order_ids || [])[0] };
   }
   cancel(orderId) { return this.send([cancelOrder(this.owner, orderId)], '', true); }
@@ -208,7 +224,7 @@ export class SlipwayBot {
     const msgs = [...cancel.map(id => cancelOrder(this.owner, id)), ...place.map(o => placeOrder(this.owner, o))];
     if (!msgs.length) return { ok: true, note: 'nothing to do' };
     if (msgs.length > 25) throw new Error('at most 25 orders and cancels per batch');
-    return this.send(msgs, '', place.every(o => !o.immediate));
+    return this.send(msgs, await this._slipNote(place), place.every(o => !o.immediate));
   }
 
   // ---- practice perps (only once the practice exchange has switched them on) ----
@@ -562,7 +578,7 @@ const baseName = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.mjs$/, '
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.8.4';
+export const KIT_VERSION = '1.8.5';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };

@@ -162,6 +162,15 @@ https://slipway.exchange/deposit-info.json, which is filled in when the channels
 command only shows your addresses. A deposit that can't be delivered within 10 minutes comes back to you.
 Everything about day one: https://slipway.exchange/bots/launch/
 
+### Buying SLIP: the "not in the US" confirmation
+
+SLIP isn't available in the US yet, because of US securities regulations. On the live exchange every SLIP buy
+needs a signed public note saying you aren't in the US. If that's true for you and for whoever the bot buys for,
+set `SLIPWAY_NOT_IN_US=yes` (or `new SlipwayBot({ notInUS: true })`, or `SlipwayBot(not_in_us=True)`) and the kit
+adds the note for you. If it isn't true, don't set it. Selling SLIP and trading ATOM/USDC need nothing. The
+practice exchange doesn't ask, since it's fake money. Without the kit: put the words from `slip_buy_memo` in
+`GET /v1/info` in the transaction's memo. SLIP buys from US addresses are refused either way.
+
 ## What the kit does
 
 | | JavaScript | Python |
