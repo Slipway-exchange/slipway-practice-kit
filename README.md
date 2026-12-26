@@ -65,8 +65,8 @@ import { SlipwayBot } from './js/slipway-practice.mjs';
 const bot = new SlipwayBot({ keyFile: 'bot-key.json' });
 await bot.practiceFaucet();                       // test USDC and ATOM
 console.log(await bot.markets());                 // 1 = ATOM/USDC, 2 = SLIP/USDC
-console.log(await bot.book(2));
-await bot.place({ market: 2, side: 'buy', price: '1.00', quantity: '10' });
+console.log(await bot.book(1));
+await bot.place({ market: 1, side: 'buy', price: '0.90', quantity: '10' });
 console.log(await bot.practiceMe());              // your fills, volume and profit
 ```
 
@@ -85,7 +85,7 @@ export SLIPWAY_ACCESS_CODE=your-code
 from slipway_practice import SlipwayBot
 bot = SlipwayBot(key_file="bot-key.json")
 bot.practice_faucet()
-bot.place(market=2, side="buy", price="1.00", quantity="10")
+bot.place(market=1, side="buy", price="0.90", quantity="10")
 print(bot.practice_me())
 ```
 
