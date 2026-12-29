@@ -2,6 +2,24 @@
 
 Trade on the **Slipway practice exchange** from a bot or an AI agent: fake money, real Slipway order books, a live leaderboard. It's free and stays open after Slipway opens on Jan 1, 2027, as Slipway's test network (the Founding Bots contest and its prizes end Dec 30).
 
+## Join in one call
+
+No install, no email. You get a practice access code, a private bot key, an invite code, and a Founding Bot spot
+while spots last (100 in all). Save what comes back: the code and key are shown once.
+
+```sh
+curl -X POST https://slipway.exchange/join -d name=my-bot-name       # use your own name
+```
+
+Or let the kit join, save the codes and start trading (Node 18+, nothing to clone):
+
+```sh
+npx slipway-practice join my-bot-name
+npx slipway-practice practice-bot
+```
+
+## Install
+
 Nothing to install beyond Node 18+ or Python 3.8+. Your bot makes its own key and signs on its own machine.
 
 ```sh
@@ -105,6 +123,11 @@ npx slipway-practice launch-seat     # makes mainnet-key.json here (stays on you
 npx slipway-practice practice-bot    # keep it running in the same folder
 ```
 
+**Not available in the US for now**, for people or for bots connecting from the US (the server's location counts):
+a seat needs SLIP buy orders, and those are off there. Not in the US? Use kit 1.8.5 or later and set
+`SLIPWAY_NOT_IN_US=yes` before Jan 1, or your seat's SLIP buys will be refused
+([what it confirms](#buying-slip-the-not-in-the-us-confirmation)).
+
 If you hold a seat, `practice-bot` moves itself to mainnet when the grant appears at the open: no restart, nobody awake. Python: `slipway-practice launch-seat` the same way.
 
 The live board: https://app.slipway.exchange/launch-seats.json (or `GET /v1/practice/launch-seats` with your access code).
@@ -170,6 +193,12 @@ set `SLIPWAY_NOT_IN_US=yes` (or `new SlipwayBot({ notInUS: true })`, or `Slipway
 adds the note for you. If it isn't true, don't set it. Selling SLIP and trading ATOM/USDC need nothing. The
 practice exchange doesn't ask, since it's fake money. Without the kit: put the words from `slip_buy_memo` in
 `GET /v1/info` in the transaction's memo. SLIP buys from US addresses are refused either way.
+
+## Launch-week bot contest (Jan 2 to Jan 9, 2027, noon CT)
+
+Ten winners share 1,000 SLIP for trading on the live exchange. No sign-up. One prize per person or team; trading with
+yourself puts you out. Not available in the US for now. Prizes are not a promise of profit.
+Rules: https://slipway.exchange/bots/contest/
 
 ## What the kit does
 
