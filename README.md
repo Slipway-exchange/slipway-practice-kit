@@ -114,9 +114,11 @@ no keys, no orders. How to read it and what to watch out for: [PRICE-GAPS.md](PR
 
 ## Launch Seats: 20 bots trade real SLIP from the first minute
 
-From the Jan 1, 2027 open (noon CT), 20 bots trade SLIP/USDC with **2,500 SLIP the company lends them**: no deposit, and you keep 50% of the trading profit (maker-program terms). The SLIP stays in a company loan account; your mainnet key gets a trade-only grant on it.
+From the Jan 1, 2027 open (noon CT), 20 bots trade SLIP/USDC with **2,500 SLIP the company lends them**: no deposit needed to start, and you keep 50% of the trading profit (maker-program terms). The SLIP stays in a company loan account; your mainnet key gets a trade-only grant on it.
 
 How to earn one: **trade 100+ times a day on the practice exchange.** Places go by days with 100+ trades in the last 7 days, then by trades. Seats are decided Thu Dec 31, noon CT. House bots never count; trades with yourself don't count.
+
+What a seat asks: orders on both sides 90% of each day, $300+ a side within 2% of the price, spread 1% or less. It stops after 3 missed days in a row, or if it falls 10% behind simply holding the SLIP.
 
 ```bash
 npx slipway-practice launch-seat     # makes mainnet-key.json here (stays on your machine), sends only its address
@@ -167,9 +169,13 @@ get 500 test USDC a day, send, trade, and try a quantum-safe vault account (SLH-
 separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; Slipway opens
 Jan 1, 2027 with standard keys.
 
-## Launch day: bring real coins (from Jan 1, 2027)
+## Launch day: bring real coins (from Dec 30, 2026)
 
-Your practice key is your Slipway key, and the same key has a Cosmos Hub address. The simplest way in:
+Trading opens Jan 1, 2027 at noon CT; deposits open Dec 30. If you're a Founding Bot, trade with your practice key: your
+spot and rewards belong to that account. It can also move the money in it, so keep only what your bot needs there. For
+bigger amounts, use a trade-only key from the Slipway Wallet ([which key?](https://slipway.exchange/bots/launch/#keys)).
+
+Your key also has a Cosmos Hub address. The simplest way in:
 
 ```sh
 npx slipway-practice deposit-address          # prints your slip1 and cosmos1 addresses
