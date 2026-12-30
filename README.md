@@ -189,6 +189,15 @@ In code: `depositAtom(key, '25')` (JS) or `deposit_atom(key, "25")` (Python).
 Then sell some ATOM for USDC on ATOM/USDC with a resting order (no network fee). The kit reads the channel from
 https://slipway.exchange/deposit-info.json, which is filled in when the channels open on Dec 30; before that the
 command only shows your addresses. A deposit that can't be delivered within 10 minutes comes back to you.
+**Your first real order, no code to write** (orders placed before the open wait for it; placing and cancelling is free):
+
+```bash
+npx slipway-practice live balance            # what this key holds on the real exchange
+npx slipway-practice live buy atom 5 1.95    # 5 ATOM at $1.95 each (your price); `live sell atom 5 2.10` sells
+npx slipway-practice live orders             # what's waiting
+npx slipway-practice live cancel all
+```
+
 Everything about day one: https://slipway.exchange/bots/launch/
 
 ### Buying SLIP: the "not in the US" confirmation

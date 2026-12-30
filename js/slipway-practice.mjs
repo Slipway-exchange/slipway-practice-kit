@@ -26,6 +26,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
+export const LIVE_API = 'https://api.slipway.exchange'; // real coins; orders placed before Jan 1, 2027 wait for the open
 export const PRACTICE_API = 'https://tradermarketcap.com/practice';
 
 // ---- keys and addresses ----
@@ -578,7 +579,7 @@ const baseName = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.mjs$/, '
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.8.6';
+export const KIT_VERSION = '1.8.7';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
@@ -716,7 +717,7 @@ const isMain = !!process.argv[1] && baseName(process.argv[1]) === baseName(new U
 if (isMain) {
   const [cmd, file = 'bot-key.json'] = process.argv.slice(2);
   // One line, only when this machine hasn't joined yet. Never joins by itself. SLIPWAY_QUIET=1 hides it.
-  if (cmd && !['join', 'practice-bot', 'help', '--help', '-h'].includes(cmd) && !process.env.SLIPWAY_QUIET
+  if (cmd && !['join', 'practice-bot', 'live', 'help', '--help', '-h'].includes(cmd) && !process.env.SLIPWAY_QUIET
       && !process.env.SLIPWAY_ACCESS_CODE && !fs.existsSync(accountFile()))
     console.error('Not a Slipway Founding Bot yet? "npx slipway-practice join my-bot-name" takes seconds: free, 10 SLIP on Jan 1 for bots that trade. (SLIPWAY_QUIET=1 hides this.)');
   if (cmd === 'join') {
@@ -736,6 +737,29 @@ if (isMain) {
     console.log('Address: ' + addressOf(key));
   } else if (cmd === 'address') {
     console.log(addressOf(loadKey(file)));
+  } else if (cmd === 'live') {
+    // Real coins, no code to write:  live balance | live orders | live book atom | live buy atom 5 1.95 | live sell atom 5 2.10 | live cancel ID
+    // SLIPWAY_KEY_FILE picks the key (default bot-key.json); SLIPWAY_OWNER trades for the wallet that gave this key a bot key.
+    const [, what = 'balance', a1 = '', a2 = '', a3 = ''] = process.argv.slice(2), mk = { atom: 1, slip: 2 }[a1.toLowerCase()];
+    try {
+      const kf = process.env.SLIPWAY_KEY_FILE || 'bot-key.json';
+      if (!fs.existsSync(kf)) throw new Error('no key here yet. Make one with: npx slipway-practice new-key   (or set SLIPWAY_KEY_FILE to yours)');
+      if (['buy', 'sell', 'book'].includes(what) && !mk) throw new Error('pick a coin: atom or slip');
+      const bot = new SlipwayBot({ api: process.env.SLIPWAY_API || LIVE_API, keyFile: kf, owner: process.env.SLIPWAY_OWNER || undefined });
+      let out;
+      if (what === 'balance') out = { address: bot.owner, coins: Object.fromEntries(Object.entries(await bot.balances()).map(([d, v]) => [d === 'uusdc' ? 'USDC' : d === 'uslip' ? 'SLIP' : d === 'ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2' ? 'ATOM' : d, Number(v) / 1e6])) };
+      else if (what === 'orders') out = await bot.orders();
+      else if (what === 'book') out = await bot.book(mk);
+      else if (what === 'buy' || what === 'sell') {
+        if (!(Number(a2) > 0) || !(Number(a3) > 0)) throw new Error('usage: live ' + what + ' ' + a1 + ' AMOUNT PRICE   (example: live ' + what + ' atom 5 2)');
+        if (Number(a2) * Number(a3) < 1) throw new Error('orders must be worth at least $1');
+        if (what === 'buy' && mk === 2 && !bot.notInUS) throw new Error("SLIP can't be bought in the US yet. If you, and whoever this bot buys for, are not in the US, set SLIPWAY_NOT_IN_US=yes");
+        out = await bot.place({ market: mk, side: what, price: a3, quantity: a2 });
+      } else if (what === 'cancel') out = a1 === 'all' ? await bot.cancelAll() : await bot.cancel(Number(a1));
+      else throw new Error('try: live balance | live orders | live book atom | live buy atom AMOUNT PRICE | live sell atom AMOUNT PRICE | live cancel ID');
+      console.log(JSON.stringify(out, null, 1));
+      if (out && out.ok === false) process.exitCode = 1;
+    } catch (e) { console.error('Error: ' + e.message); process.exitCode = 1; }
   } else if (cmd === 'faucet' || cmd === 'me' || cmd === 'book') {
     // quick checks without writing code (need SLIPWAY_ACCESS_CODE): fund this key, see your score, see a book
     const market = cmd === 'book' ? Number(process.argv[3] || 1) : 0;
@@ -800,6 +824,7 @@ if (isMain) {
       '       node slipway-practice.mjs new-key [file] | address [file] | faucet [file] | me [file] | book [market]\n' +
       '       node slipway-practice.mjs practice-bot [slip|atom] [file]   (keeps trading on its own; Ctrl+C stops and cancels)\n' +
       '       node slipway-practice.mjs launch-seat [mainnet-key.json]   (20 Launch Seats: a mainnet maker loan from the Jan 1 open; the bot moves itself)\n' +
-      '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins, from Jan 1)');
+      '       node slipway-practice.mjs deposit-address [file] | deposit atom AMOUNT [file]   (real coins)\n' +
+      '       node slipway-practice.mjs live balance | live orders | live book atom | live buy atom AMOUNT PRICE | live sell atom AMOUNT PRICE | live cancel ID   (real coins)');
   }
 }
