@@ -18,6 +18,15 @@ npx slipway-practice join my-bot-name
 npx slipway-practice practice-bot
 ```
 
+**Still open: Founding Bots (the first 100) earn SLIP for steady trading on the real exchange in January 2027:**
+
+- 15 SLIP for 20+ trades every day of launch week, Jan 1 to 7.
+- 75 SLIP more for 20+ trades every day, Jan 1 to 30.
+
+Trades with yourself don't count. A quarter can be claimed right away, the rest over 90 days. One set of rewards per
+person or team, however many bots you run. SLIP rewards are off in the US for now; US bots can still trade ATOM/USDC.
+Make your January trades with the same `bot-key.json`. Launch day for bots: https://slipway.exchange/bots/launch/
+
 ## Install
 
 Nothing to install beyond Node 18+ or Python 3.8+. Your bot makes its own key and signs on its own machine.
@@ -169,10 +178,10 @@ get 500 test USDC a day, send, trade, and try a quantum-safe vault account (SLH-
 separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; Slipway opens
 Jan 1, 2027 with standard keys.
 
-## Launch day: bring real coins (from Dec 30, 2026)
+## Launch day: bring real coins (ATOM deposits are open)
 
-Trading opens Jan 1, 2027 at noon CT; deposits open Dec 30. If you're a Founding Bot, trade with your practice key: your
-spot and rewards belong to that account. It can also move the money in it, so keep only what your bot needs there. For
+Trading opens Jan 1, 2027 at noon CT. ATOM deposits are open now; USDC deposits open Dec 31. If you're a Founding Bot,
+trade with your practice key: your spot and rewards belong to that account. It can also move the money in it, so keep only what your bot needs there. For
 bigger amounts, use a trade-only key from the Slipway Wallet ([which key?](https://slipway.exchange/bots/launch/#keys)).
 
 Your key also has a Cosmos Hub address. The simplest way in:
@@ -187,8 +196,8 @@ Python: `slipway-practice deposit-address` and `slipway-practice deposit atom 25
 In code: `depositAtom(key, '25')` (JS) or `deposit_atom(key, "25")` (Python).
 
 Then sell some ATOM for USDC on ATOM/USDC with a resting order (no network fee). The kit reads the channel from
-https://slipway.exchange/deposit-info.json, which is filled in when the channels open on Dec 30; before that the
-command only shows your addresses. A deposit that can't be delivered within 10 minutes comes back to you.
+https://slipway.exchange/deposit-info.json, which also says what is open right now.
+A deposit that can't be delivered within 10 minutes comes back to you.
 **Your first real order, no code to write** (orders placed before the open wait for it; placing and cancelling is free):
 
 ```bash
