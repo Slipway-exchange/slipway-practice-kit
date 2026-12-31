@@ -163,7 +163,7 @@ class Slipway:
             "emulated": ["createMarketOrder", "fetchOHLCV", "fetchOrder", "fetchOrders", "fetchClosedOrders", "fetchCanceledOrders", "fetchMyTrades"],
             "blockSeconds": 2,
             "instantFills": False,
-            "marketSlippage": 0.05,    # worst price for market orders: last price +/- 5%
+            "marketSlippage": 0.05,    # market orders never go past last price +/- 5%
             "pricePrecision": 0.000001,
             "minOrderValue": 1,        # the chain refuses orders under $1
             "watchFills": True,        # follow the block stream for fills
@@ -502,7 +502,8 @@ class Slipway:
     def create_order(self, symbol, type, side, amount, price=None, params=None):
         """A limit order (or an emulated market order). Returns status "open": it trades in its block's auction.
         params["timeInForce"]: "GTC" (default) or "IOC" (this block only; the rest is returned).
-        type "market": IOC at a worst price of price (if given) or last +/- options["marketSlippage"]."""
+        type "market": IOC at a worst price of price (if given) or just past the
+        waiting orders it needs (0.25%), never beyond last +/- options["marketSlippage"]."""
         params = params or {}
         self.load_markets()
         m = self.market(symbol)
@@ -525,7 +526,15 @@ class Slipway:
                 if not last:
                     raise InvalidOrder("no last price yet in %s; a market order needs a price (the worst you accept)" % symbol)
                 slip = self.options["marketSlippage"]
-                price = last * (1 + slip) if side == "buy" else last * (1 - slip)
+                far = last * (1 + slip) if side == "buy" else last * (1 - slip)
+                # Only as far as the book needs: an order alone in its block can settle halfway to its limit, so a loose one costs money.
+                price, need = far, float(amount)
+                for level, size in self.fetch_order_book(symbol)["asks" if side == "buy" else "bids"]:
+                    need -= size
+                    if need <= 1e-9:
+                        tight = level * (1.0025 if side == "buy" else 0.9975)
+                        price = min(far, tight) if side == "buy" else max(far, tight)
+                        break
         elif type != "limit":
             raise NotSupported("slipway order types: limit, market (emulated as IOC with a worst price)")
         if price is None:

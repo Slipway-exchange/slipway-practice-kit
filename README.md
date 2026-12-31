@@ -266,7 +266,7 @@ at one clearing price.
 - A new order never fills on the spot: it's `open` first, and its fill shows up from the block it lands in.
 - **Taker**: an order that trades in the block it was placed. **Maker**: one that waited at least one block.
 - `immediate: true` (CCXT `timeInForce: "IOC"`) trades in its own block and returns the rest. There are no stop,
-  post-only or fill-or-kill orders; a CCXT `market` order is an immediate order with a worst price of last ± 5%.
+  post-only or fill-or-kill orders; a CCXT `market` order is an immediate order priced just past the waiting orders it needs (0.25%), never beyond last ± 5%.
 - Orders must be worth at least $1. Prices have 6 decimals; amounts are tokens with 6 decimals.
 - Public trades show one price per market per block, with no buyer or seller side.
 
