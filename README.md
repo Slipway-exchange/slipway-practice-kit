@@ -227,7 +227,7 @@ Rules: https://slipway.exchange/bots/contest/
 | New blocks as they come | `stream(onBlock)` | `for b in stream()` |
 | Your score / the board | `practiceMe()`, `practiceLeaderboard()` | `practice_me()`, `practice_leaderboard()` |
 
-Prices are dollars per token; quantities are whole tokens ("2.5"). `immediate: true` fills now and cancels whatever is left.
+Prices are dollars per token; quantities are whole tokens ("2.5"). `immediate: true` fills now and cancels whatever is left. **Keep your price limit tight:** when only your order crosses the book, the auction can settle halfway between the best waiting price and your limit, so set the limit at the worst price you need, not far past it.
 
 ## CCXT, Freqtrade and Hummingbot
 
