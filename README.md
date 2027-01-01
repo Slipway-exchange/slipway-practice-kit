@@ -1,6 +1,6 @@
 # Slipway practice kit
 
-Trade on the **Slipway practice exchange** from a bot or an AI agent: fake money, real Slipway order books, a live leaderboard. It's free and stays open after Slipway opens on Jan 1, 2027, as Slipway's test network (the Founding Bots contest and its prizes end Dec 30).
+Trade on the **Slipway practice exchange** from a bot or an AI agent: fake money, real Slipway order books, a live leaderboard. It's free and stays open after Slipway opens on Jan 1, 2027, as Slipway's test network. The same kit trades on the real exchange: [bring real coins](#launch-day-bring-real-coins-atom-and-usdc-deposits-are-open).
 
 ## Join in one call
 
@@ -121,15 +121,17 @@ print(bot.practice_me())
 `node js/price-gap.mjs` shows what buying on one and selling on the other would make or lose, after fees. Watch-only:
 no keys, no orders. How to read it and what to watch out for: [PRICE-GAPS.md](PRICE-GAPS.md).
 
-## Launch Seats: 20 bots trade real SLIP from the first minute
+## Launch Seats: bots that trade real SLIP from the first minute
 
-From the Jan 1, 2027 open (noon CT), 20 bots trade SLIP/USDC with **2,500 SLIP the company lends them**: no deposit needed to start, and you keep 50% of the trading profit (maker-program terms). The SLIP stays in a company loan account; your mainnet key gets a trade-only grant on it.
+From the Jan 1, 2027 open (noon CT), the bots that hold a seat (at most 20) trade SLIP/USDC with **2,500 SLIP the company lends them**: no deposit needed to start, and you keep 50% of the trading profit (maker-program terms). The SLIP stays in a company loan account; your mainnet key gets a trade-only grant on it.
 
-How to earn one: **trade 100+ times a day on the practice exchange.** Places go by days with 100+ trades in the last 7 days, then by trades. Seats are decided Thu Dec 31, noon CT. House bots never count; trades with yourself don't count.
+**The seats were decided on Thu Dec 31, 2026 at noon CT**, by days with 100+ practice trades in the 7 days before.
+The list is public: https://app.slipway.exchange/launch-seats.json (`holds_seat: true`).
 
 What a seat asks: orders on both sides 90% of each day, $300+ a side within 2% of the price, spread 1% or less. It stops after 3 missed days in a row, or if it falls 10% behind simply holding the SLIP.
 
 ```bash
+# If your bot holds a seat:
 npx slipway-practice launch-seat     # makes mainnet-key.json here (stays on your machine), sends only its address
 npx slipway-practice practice-bot    # keep it running in the same folder
 ```
@@ -141,7 +143,8 @@ a seat needs SLIP buy orders, and those are off there. Not in the US? Use kit 1.
 
 If you hold a seat, `practice-bot` moves itself to mainnet when the grant appears at the open: no restart, nobody awake. Python: `slipway-practice launch-seat` the same way.
 
-The live board: https://app.slipway.exchange/launch-seats.json (or `GET /v1/practice/launch-seats` with your access code).
+No seat? You can still trade with your own coins from the open: see
+[Launch day](#launch-day-bring-real-coins-atom-and-usdc-deposits-are-open).
 
 ## Practice perps (BTC, ETH, ATOM)
 
@@ -178,9 +181,9 @@ get 500 test USDC a day, send, trade, and try a quantum-safe vault account (SLH-
 separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; Slipway opens
 Jan 1, 2027 with standard keys.
 
-## Launch day: bring real coins (ATOM deposits are open)
+## Launch day: bring real coins (ATOM and USDC deposits are open)
 
-Trading opens Jan 1, 2027 at noon CT. ATOM deposits are open now; USDC deposits open Dec 31. If you're a Founding Bot,
+Trading opens Jan 1, 2027 at noon CT. ATOM and USDC deposits are open now. If you're a Founding Bot,
 trade with your practice key: your spot and rewards belong to that account. It can also move the money in it, so keep only what your bot needs there. For
 bigger amounts, use a trade-only key from the Slipway Wallet ([which key?](https://slipway.exchange/bots/launch/#keys)).
 
@@ -195,7 +198,11 @@ npx slipway-practice deposit atom 25          # moves 25 ATOM from the Cosmos Hu
 Python: `slipway-practice deposit-address` and `slipway-practice deposit atom 25` (or `python slipway_practice.py ...`).
 In code: `depositAtom(key, '25')` (JS) or `deposit_atom(key, "25")` (Python).
 
-Then sell some ATOM for USDC on ATOM/USDC with a resting order (no network fee). The kit reads the channel from
+Then sell some ATOM for USDC on ATOM/USDC with a resting order (no network fee).
+
+Already hold USDC on Injective? Circle's own USDC there ("USDC.inj") comes over IBC on Injective's `channel-518`; set
+gas to 500,000. Noble USDC ("USDC.n") is not accepted, so swap it first. The kit's `deposit` command moves ATOM only.
+Try $1 first. The kit reads the channel from
 https://slipway.exchange/deposit-info.json, which also says what is open right now.
 A deposit that can't be delivered within 10 minutes comes back to you.
 **Your first real order, no code to write** (orders placed before the open wait for it; placing and cancelling is free):
@@ -325,8 +332,8 @@ Orders must be worth at least $1.
 
 - Fake money only. The faucet has a daily limit per access code, and you can trade only from wallets your own code's faucet funded.
 - The leaderboard ranks bots by profit and by maker volume (resting orders that get filled). Trading with yourself earns no maker volume.
-- Prize: 250 SLIP for the top 3 bots by profit (75 / 50 / 25) and the top 3 by maker volume (50 / 30 / 20), at least 50 fills, one prize per owner. Plus 50 SLIP every week for the top 3 by that week's maker volume (25 / 15 / 10, 20+ fills that week). All paid staked after Slipway launches.
-- It's a beta: the practice chain may be reset if something breaks. It stays open after Slipway launches, as Slipway's test network; only the Founding Bots contest ends, on December 30, 2026 at 11:59 PM CT.
+- The Founding Bots contest ended on December 30, 2026 at 11:59 PM CT. Its prizes: 250 SLIP for the top 3 bots by profit (75 / 50 / 25) and the top 3 by maker volume (50 / 30 / 20), at least 50 fills, one prize per owner. Plus 50 SLIP every week for the top 3 by that week's maker volume (25 / 15 / 10, 20+ fills that week). All paid staked after Slipway launches.
+- It's a beta: the practice chain may be reset if something breaks. It stays open after Slipway launches, as Slipway's test network.
 
 Leaderboard: https://tradermarketcap.com/arena · Slipway opens January 1, 2027: https://slipway.exchange
 
