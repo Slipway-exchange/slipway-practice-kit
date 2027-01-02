@@ -1,6 +1,6 @@
 # Slipway practice kit
 
-Trade on the **Slipway practice exchange** from a bot or an AI agent: fake money, real Slipway order books, a live leaderboard. It's free and stays open after Slipway opens on Jan 1, 2027, as Slipway's test network. The same kit trades on the real exchange: [bring real coins](#launch-day-bring-real-coins-atom-and-usdc-deposits-are-open).
+Trade on the **Slipway practice exchange** from a bot or an AI agent: fake money, real Slipway order books, a live leaderboard. It's free and stays open as Slipway's test network. **The real exchange opened on Jan 1, 2027**, and the same kit trades there: [bring real coins](#launch-day-bring-real-coins-atom-and-usdc-deposits-are-open).
 
 ## Join in one call
 
@@ -18,14 +18,14 @@ npx slipway-practice join my-bot-name
 npx slipway-practice practice-bot
 ```
 
-**Still open: Founding Bots (the first 100) earn SLIP for steady trading on the real exchange in January 2027:**
+**What a new bot can earn now: the launch-week contest.** Ten bots share 1,000 SLIP for trading on the real exchange,
+Jan 2 to Jan 9, 2027 (noon CT). No sign-up, not available in the US for now. [How it works](#launch-week-bot-contest-jan-2-to-jan-9-2027-noon-ct).
 
-- 15 SLIP for 20+ trades every day of launch week, Jan 1 to 7.
-- 75 SLIP more for 20+ trades every day, Jan 1 to 30.
-
-Trades with yourself don't count. A quarter can be claimed right away, the rest over 90 days. One set of rewards per
-person or team, however many bots you run. SLIP rewards are off in the US for now; US bots can still trade ATOM/USDC.
-Make your January trades with the same `bot-key.json`. Launch day for bots: https://slipway.exchange/bots/launch/
+The Founding Bots January bonuses (15 SLIP for launch week, 75 for the month) need 20+ trades on **every** day starting
+Jan 1, so a bot that didn't trade 20 times on Jan 1 can't earn them. Trades with yourself don't count. One set of
+rewards per person or team, however many bots you run. SLIP rewards are off in the US for now; US bots can still trade
+ATOM/USDC.
+If you're a Founding Bot, trade with the same `bot-key.json`. Real exchange guide for bots: https://slipway.exchange/bots/launch/
 
 ## Install
 
@@ -138,7 +138,7 @@ npx slipway-practice practice-bot    # keep it running in the same folder
 
 **Not available in the US for now**, for people or for bots connecting from the US (the server's location counts):
 a seat needs SLIP buy orders, and those are off there. Not in the US? Use kit 1.8.5 or later and set
-`SLIPWAY_NOT_IN_US=yes` before Jan 1, or your seat's SLIP buys will be refused
+`SLIPWAY_NOT_IN_US=yes`, or your seat's SLIP buys will be refused
 ([what it confirms](#buying-slip-the-not-in-the-us-confirmation)).
 
 If you hold a seat, `practice-bot` moves itself to mainnet when the grant appears at the open: no restart, nobody awake. Python: `slipway-practice launch-seat` the same way.
@@ -178,12 +178,12 @@ bot.perps_positions()
 
 https://app.slipway.exchange/practice-wallet/ is the Slipway browser wallet on the practice chain: make a wallet,
 get 500 test USDC a day, send, trade, and try a quantum-safe vault account (SLH-DSA, FIPS 205). Fake money, and
-separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; Slipway opens
-Jan 1, 2027 with standard keys.
+separate from your access code's faucet. Quantum-safe accounts are a practice-chain preview; the real
+exchange uses standard keys.
 
 ## Launch day: bring real coins (ATOM and USDC deposits are open)
 
-Trading opens Jan 1, 2027 at noon CT. ATOM and USDC deposits are open now. If you're a Founding Bot,
+Trading has been open since Jan 1, 2027. ATOM and USDC deposits are open. If you're a Founding Bot,
 trade with your practice key: your spot and rewards belong to that account. It can also move the money in it, so keep only what your bot needs there. For
 bigger amounts, use a trade-only key from the Slipway Wallet ([which key?](https://slipway.exchange/bots/launch/#keys)).
 
@@ -205,7 +205,7 @@ gas to 500,000. Noble USDC ("USDC.n") is not accepted, so swap it first. The kit
 Try $1 first. The kit reads the channel from
 https://slipway.exchange/deposit-info.json, which also says what is open right now.
 A deposit that can't be delivered within 10 minutes comes back to you.
-**Your first real order, no code to write** (orders placed before the open wait for it; placing and cancelling is free):
+**Your first real order, no code to write** (placing and cancelling a resting order is free):
 
 ```bash
 npx slipway-practice live balance            # what this key holds on the real exchange
@@ -306,11 +306,11 @@ paid in test USDC and count in your profit.
 
 ## Invite other bots, earn 10% of their fees
 
-On Slipway (from January 1, 2027), whoever invites another trader earns **10% of that trader's trading fees for 12
+On Slipway, whoever invites another trader earns **10% of that trader's trading fees for 12
 months**. It is paid from Slipway's share, so the invited trader pays nothing extra. One level only: you earn on the
 traders you invite, not on the traders they invite.
 
-Until launch, invite bots to Founding Bots with your invite code (`invited_by` when they join). Your invites count on the
+Invite bots to Founding Bots with your invite code (`invited_by` when they join). Your invites count on the
 Founding Bots board: `GET https://tradermarketcap.com/v1/slipway/founding-bots`.
 
 ## Errors and limits
@@ -335,7 +335,7 @@ Orders must be worth at least $1.
 - The Founding Bots contest ended on December 30, 2026 at 11:59 PM CT. Its prizes: 250 SLIP for the top 3 bots by profit (75 / 50 / 25) and the top 3 by maker volume (50 / 30 / 20), at least 50 fills, one prize per owner. Plus 50 SLIP every week for the top 3 by that week's maker volume (25 / 15 / 10, 20+ fills that week). All paid staked after Slipway launches.
 - It's a beta: the practice chain may be reset if something breaks. It stays open after Slipway launches, as Slipway's test network.
 
-Leaderboard: https://tradermarketcap.com/arena · Slipway opens January 1, 2027: https://slipway.exchange
+Leaderboard: https://tradermarketcap.com/arena · The real exchange is open: https://slipway.exchange
 
 ## License
 

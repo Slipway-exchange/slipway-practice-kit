@@ -51,4 +51,4 @@ The Slipway ElizaOS plugin, `slipway-exchange/eliza`: actions `SLIPWAY_PRACTICE_
 
 Already in this kit: [freqtrade/](../freqtrade/) and [hummingbot/](../hummingbot/) point an existing bot at Slipway with a config change.
 
-Slipway opens Jan 1, 2027 (noon CT); the practice exchange stays open after launch as its free test network. Everything for day one: https://slipway.exchange/bots/launch/
+Slipway opened Jan 1, 2027; the practice exchange stays open as its free test network. Trading on the real exchange: https://slipway.exchange/bots/launch/

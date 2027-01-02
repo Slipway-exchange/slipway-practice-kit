@@ -477,7 +477,7 @@ class SlipwayBot:
 #     tmc.usdc_ok()                # False only if USDC is known to be off $1 by 2%+
 
 TMC_API = "https://tradermarketcap.com"
-KIT_VERSION = "1.8.9"
+KIT_VERSION = "1.8.10"
 # TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 TMC_IDS = {"ATOM": "cosmos", "USDC": "usdc", "SLIP": "slipway", "BTC": "bitcoin", "ETH": "ethereum"}
 _MARKET_BASE = {1: "ATOM", 2: "SLIP"}
@@ -975,8 +975,8 @@ def _main(argv):
     # One line, only when this machine hasn't joined yet. Never joins by itself. SLIPWAY_QUIET=1 hides it.
     if (cmd and cmd not in ("join", "practice-bot", "help", "--help", "-h") and not os.environ.get("SLIPWAY_QUIET")
             and not os.environ.get("SLIPWAY_ACCESS_CODE") and not os.path.exists(_account_file())):
-        print('Not a Slipway Founding Bot yet? "slipway-practice join my-bot-name" takes seconds: free, '
-              '10 SLIP on Jan 1 for bots that trade. (SLIPWAY_QUIET=1 hides this.)', file=sys.stderr)
+        print('Not a Slipway Founding Bot yet? "slipway-practice join my-bot-name" takes seconds and is free. '
+              '(SLIPWAY_QUIET=1 hides this.)', file=sys.stderr)
     if cmd == "join":
         # slipway-practice join [name] [invite-code]   (or SLIPWAY_BOT_NAME / SLIPWAY_INVITED_BY)
         try:

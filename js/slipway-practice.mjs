@@ -579,7 +579,7 @@ const baseName = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.mjs$/, '
 //   await tmc.usdcOk();                           // false only if USDC is known to be off $1 by 2%+
 
 export const TMC_API = 'https://tradermarketcap.com';
-export const KIT_VERSION = '1.8.9';
+export const KIT_VERSION = '1.8.10';
 // TraderMarketCap coin ids (by id, never by symbol: other coins use "SLIP" too). SLIP has no price until it is listed.
 export const TMC_IDS = { ATOM: 'cosmos', USDC: 'usdc', SLIP: 'slipway', BTC: 'bitcoin', ETH: 'ethereum' };
 const MARKET_BASE = { 1: 'ATOM', 2: 'SLIP' };
@@ -719,7 +719,7 @@ if (isMain) {
   // One line, only when this machine hasn't joined yet. Never joins by itself. SLIPWAY_QUIET=1 hides it.
   if (cmd && !['join', 'practice-bot', 'live', 'help', '--help', '-h'].includes(cmd) && !process.env.SLIPWAY_QUIET
       && !process.env.SLIPWAY_ACCESS_CODE && !fs.existsSync(accountFile()))
-    console.error('Not a Slipway Founding Bot yet? "npx slipway-practice join my-bot-name" takes seconds: free, 10 SLIP on Jan 1 for bots that trade. (SLIPWAY_QUIET=1 hides this.)');
+    console.error('Not a Slipway Founding Bot yet? "npx slipway-practice join my-bot-name" takes seconds and is free. (SLIPWAY_QUIET=1 hides this.)');
   if (cmd === 'join') {
     // npx slipway-practice join [name] [invite-code]   (or SLIPWAY_BOT_NAME / SLIPWAY_INVITED_BY)
     const [, nm = '', by = ''] = process.argv.slice(2);
