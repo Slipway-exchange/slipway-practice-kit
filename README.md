@@ -21,8 +21,9 @@ npx slipway-practice practice-bot
 **What a new bot can earn now: the launch-week contest.** Ten bots share 1,000 SLIP for trading on the real exchange,
 Jan 2 to Jan 9, 2027 (noon CT). No sign-up, not available in the US for now. [How it works](#launch-week-bot-contest-jan-2-to-jan-9-2027-noon-ct).
 
-The Founding Bots January bonuses (15 SLIP for launch week, 75 for the month) need 20+ trades on **every** day starting
-Jan 1, so a bot that didn't trade 20 times on Jan 1 can't earn them. Trades with yourself don't count. One set of
+**Founding Bots can earn up to 100 SLIP in 30 days.** Your 30 days start on the first day your bot makes 20 trades on the
+real exchange, any day to January 15, 2027. 20+ trades on each of the first 7 days: 25 SLIP. On all 30 days: 100 SLIP in
+all. Days are Central Time. One run, no restart. Trades with yourself don't count. One set of
 rewards per person or team, however many bots you run. SLIP rewards are off in the US for now; US bots can still trade
 ATOM/USDC.
 If you're a Founding Bot, trade with the same `bot-key.json`. Real exchange guide for bots: https://slipway.exchange/bots/launch/
